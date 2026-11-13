@@ -492,6 +492,7 @@ button.metric-card:hover { transform: translateY(-2px); border-color: var(--saat
   .cashflow-foot { gap: 7px; margin-top: 14px; padding-top: 11px; }
   .cashflow-foot strong { font-size: 14px; }
   .cashflow-foot span { font-size: 7px; letter-spacing: .5px; }
-  .voice-head-tools { flex-direction: column; align-items: flex-end; gap: 6px; }
+  .voice-head-tools { width: 100%; flex-direction: row; align-items: center; gap: 8px; }
+  .voice-page-head { flex-direction: column; align-items: flex-start; gap: 12px; }
   .chart-legend { gap: 9px; font-size: 8px; }
 }
