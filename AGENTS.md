@@ -28,3 +28,8 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## Prototype architecture
+
+- Keep hackathon ledger state and pure transaction parsing/calculation helpers in `src/lib/dukaan-demo.ts`, with the interactive prototype at `/`; this separates demo logic from presentation and keeps the stack's file-based route as the app entry point.
+- Keep prototype persistence browser-local and explicitly demo-scoped; do not treat local storage as production financial record storage.
