@@ -15,4 +15,16 @@ export default defineConfig({
     // nitro/vite builds from this
     server: { entry: "server" },
   },
+  nitro: {
+    // Deployment target for the Nitro server build.
+    //
+    // - On Vercel (VERCEL=1 is set during the build) the `vercel` preset is used, which
+    //   emits .vercel/output in the Build Output API v3 format that Vercel Functions run.
+    // - Locally the `node-server` preset is used so the production bundle can be previewed
+    //   with `node .output/server/index.mjs`.
+    // - Inside a Lovable sandbox build the config package forces `cloudflare-module`
+    //   itself, so the Lovable preview keeps deploying to Cloudflare Workers.
+    // Override any of this with NITRO_PRESET=<preset> npx vite build.
+    preset: process.env["NITRO_PRESET"] ?? (process.env["VERCEL"] ? "vercel" : "node-server"),
+  },
 });
