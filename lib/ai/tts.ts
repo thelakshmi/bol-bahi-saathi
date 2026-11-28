@@ -1,0 +1,47 @@
+/**
+ * Step C (part 2) — text to speech for Saathi's spoken reply.
+ *
+ * Sarvam `bulbul:v3` when a key is configured; otherwise the client speaks the
+ * reply with `window.speechSynthesis` so there is always audio.
+ */
+
+const SARVAM_TTS_URL = process.env.SARVAM_TTS_URL ?? "https://api.sarvam.ai/text-to-speech";
+
+export type TtsResult = { provider: "sarvam"; mime: string; base64: string } | null;
+
+export async function synthesize(text: string, signal?: AbortSignal): Promise<TtsResult> {
+  const key = process.env.SARVAM_API_KEY;
+  if (!key || !text.trim()) return null;
+
+  try {
+    const response = await fetch(SARVAM_TTS_URL, {
+      method: "POST",
+      headers: {
+        "api-subscription-key": key,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        // Replies are Hinglish; hi-IN keeps the accent natural on Indian numbers.
+        text: text.slice(0, 2400),
+        language_code: process.env.SARVAM_TTS_LANGUAGE ?? "hi-IN",
+        model: process.env.SARVAM_TTS_MODEL ?? "bulbul:v3",
+        speaker: process.env.SARVAM_TTS_SPEAKER ?? "shubh",
+        pace: 1.05,
+      }),
+      signal: AbortSignal.any([AbortSignal.timeout(8000), ...(signal ? [signal] : [])]),
+    });
+    if (!response.ok) return null;
+
+    const payload = (await response.json()) as { audios?: string[]; audio?: string[] };
+    const base64 = payload.audios?.[0] ?? payload.audio?.[0];
+    if (!base64) return null;
+
+    return {
+      provider: "sarvam",
+      mime: process.env.SARVAM_TTS_CODEC === "mp3" ? "audio/mpeg" : "audio/wav",
+      base64,
+    };
+  } catch {
+    return null;
+  }
+}

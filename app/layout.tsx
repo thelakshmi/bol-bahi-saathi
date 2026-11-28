@@ -1,0 +1,50 @@
+import type { Metadata, Viewport } from "next";
+
+import "./globals.css";
+
+export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
+  title: "Dukaan Saathi — Aap boliye, Saathi likhega",
+  description:
+    "Voice-first udhaar ledger for India's kirana shops. Boliye aur Saathi likh dega — udhaar, payment aur customer balances, ek hi jagah.",
+  manifest: "/manifest.webmanifest",
+  applicationName: "Dukaan Saathi",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Dukaan Saathi",
+  },
+  icons: {
+    icon: [
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+      { url: "/icons/icon-512.png", sizes: "512x512", type: "image/png" },
+    ],
+    apple: [{ url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" }],
+  },
+  openGraph: {
+    title: "Dukaan Saathi — Your shop, in your words",
+    description:
+      "Aap boliye, Saathi likhega. Voice-led udhaar and payments for neighbourhood kirana shops.",
+    images: ["/og.png"],
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    images: ["/og.png"],
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#1B4332",
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en">
+      <body>{children}</body>
+    </html>
+  );
+}

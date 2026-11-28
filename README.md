@@ -1,113 +1,189 @@
-# DUKAAN SAATHI
+# Dukaan Saathi
 
-**Aap boliye, Saathi likhega.** A voice-first daily khata for neighbourhood kirana shops — built for
-the 90% of India's small shops that still run their udhaar on a paper register.
+**Aap boliye, Saathi likhega.** A voice-first udhaar ledger for India's kirana shops — speak a sale or
+a payment in your own code-mixed Hindi/English, and the entry lands in the khata with a spoken
+confirmation.
 
-Hackathon prototype: React 19, TypeScript, TanStack Start (SSR), Tailwind CSS v4, Nitro.
+Hackathon prototype built with **Next.js (App Router) · TypeScript · Tailwind CSS v4 · PWA**, deployable
+on Vercel in one click. Mobile-first (a 480px phone column on desktop) with the warm kirana aesthetic:
+cream canvas `#FAF8F5`, forest green `#1B4332`, terracotta `#D97706`.
 
-![Dukaan Saathi dashboard](screenshots/01-dashboard.png)
+> **Zero keys required.** With no API keys the app still runs end-to-end — browser speech recognition
+> → deterministic local intent parser → browser speech synthesis, with the ledger in `localStorage`.
+> Paste keys later to switch on Sarvam AI (speech) and Groq (intent) without touching a line of code.
 
 ---
 
 ## What it does
 
-| Screen | What it shows |
+| Surface | What it does |
 | --- | --- |
-| **Home** | Total outstanding, today's credit given, today's collection, customer count and the live ledger of today's entries |
-| **Talk to Saathi** | Speak (or type) a sale or payment. Saathi drafts the entry, asks you to confirm it, and only then writes to the khata |
-| **Khata** | Every customer with their running balance, plus a full per-customer transaction history |
-| **Insights** | 7-day cashflow chart, top outstanding balances, and an "Ask your khata" box that answers from the ledger |
+| **Header** | Store name, "Store Open" badge, and the **Voice Lock** pill (mic armed / muted) |
+| **Summary card** | Total pending udhaar, today's udhaar given, today's cash received |
+| **Customer khata** | Name, locality tag, last-transaction time, pending balance, one-tap **WhatsApp** reminder (`wa.me` link with a pre-filled Hinglish message) |
+| **Transcript card** | Live transcript, parsed-action badge (`Self-Corrected → ₹430`), STT/brain providers, round-trip latency in ms |
+| **Action bar** | Giant push-to-talk mic with a live waveform, sample utterance chips, and a **Simulate Market Noise** toggle (Web Audio bazaar/traffic ambience fed into the mic) |
+| **Undo** | Every write has a **10-second undo** with a draining countdown |
 
-### The conversation loop
+### The conversation it handles
 
-1. **"Ramesh ko 340 udhaar."** — two customers are called Ramesh, so Saathi asks which one.
-2. **"Nahi, 430."** — the pending draft is corrected, not duplicated.
-3. **"Suresh ne 200 diye."** — understood as a payment, not credit.
-4. **"Meena ka baki kitna hai?"** — answered with Meena's real balance.
-5. **"Aaj kitna udhaar gaya?"** — answered from today's entries only.
-
-Every entry is a **draft first, a save second**: the amount, entry type and customer can be edited or
-cancelled, and nothing is written to the khata until the shopkeeper confirms.
-
-### Voice
-
-- **Speech in** uses the browser's Web Speech API (`hi-IN`), so the mic works in Chrome/Edge without
-  any key or backend. When the browser has no speech support, the same conversation runs from the
-  clickable sample lines or the type-in box.
-- **Speech out** uses the browser's speech synthesis, so Saathi answers out loud. It can be muted
-  from the "Saathi bol raha hai" toggle on the voice screen.
-- The parser understands Devanagari transliteration (*udhaar*, *diya*, *diye*, *jama*), spoken
-  amounts (*sau rupaye* = ₹100), grouped amounts (*1,200*) and customer disambiguation by name or area.
+1. **"Shivaji Nagar waale Ramesh ko 340 rupees udhaar do"** → credit entry, spoken confirmation.
+2. **"Ramesh ko 340 udhaar do"** → two Rameshs → *"Shivaji Nagar wale Ramesh ya Station Road wale Ramesh?"*
+3. **"Ramesh ko 340… nahi, 430 udhaar do"** → mid-sentence self-correction, badge `Self-Corrected → ₹430`.
+4. **"Kavita ne 200 jama kiye"** → payment, not credit.
+5. **"Meena Devi ko udhaar do"** → customer held, amount asked: *"Meena Devi ke kitne rupaye?"* → next turn **"450"** completes the entry.
+6. **"Aaj kitna udhaar gaya?"** / **"Meena ka baki kitna hai?"** → answered from the ledger.
+7. **"नहीं, 430"** right after an entry → the entry just written is repaired, not duplicated.
+8. Gibberish or silence → *"Awaaz saaf nahi aayi, please amount phir se boliye."*
 
 ---
 
-## Run locally
+## Architecture
 
-```sh
-bun install     # or: npm install
-bun run dev     # or: npm run dev
+```
+Browser                                Next.js (App Router)
+┌───────────────────────────┐          ┌──────────────────────────────────────────┐
+│ DukaanApp (state, undo)   │          │ POST /api/voice-transaction              │
+│  ├ StoreHeader / Summary  │          │                                          │
+│  ├ KhataCard (+ WhatsApp) │  audio/  │  Step A — STT                            │
+│  ├ TranscriptCard         │────────►│   Sarvam saaras:v4 (codemix)             │
+│  └ ActionBar              │  text   │     └ fallback Groq whisper-large-v3-turbo│
+│     ├ useVoicePipeline    │────────►│     └ fallback browser SpeechRecognition  │
+│     │  MediaRecorder      │          │                                          │
+│     │  or SpeechRecognition│         │  Step B — intent (strict JSON)           │
+│     ├ useMarketNoise       │  reply  │   Groq llama-3.1-8b-instant               │
+│     └ waveform canvas     │◄────────│     └ fallback lib/parser.ts (determinist.)│
+│  speechSynthesis (TTS)    │  audio   │      · disambiguate two Rameshs          │
+│  localStorage ledger      │          │      · mid-sentence correction            │
+└───────────────────────────┘          │      · Devanagari transliteration        │
+                                       │      · clarification / retry states      │
+                                       │                                          │
+                                       │  Step C — atomic write                   │
+                                       │   Supabase RPC (add_transaction, …)       │
+                                       │     └ fallback returned ledger (local)   │
+                                       │                                          │
+                                       │  Step D — spoken reply                   │
+                                       │   Sarvam bulbul:v3 (base64 WAV)           │
+                                       │     └ fallback speechSynthesis           │
+                                       └──────────────────────────────────────────┘
+Other routes: GET /api/ledger · GET/POST /api/undo · GET /api/capabilities · /manifest.webmanifest
 ```
 
-Open the URL the dev server prints.
+Every step has a key-less fallback, so the demo path never dead-ends.
 
-### Production build and preview
+### Voice pipeline in detail
+
+1. **Step A — STT.** With `SARVAM_API_KEY`: `POST https://api.sarvam.ai/speech-to-text`,
+   `model=saaras:v4`, `mode=codemix` (Indic words stay in Devanagari), shop names passed as `keyterms`.
+   On failure or a missing key: Groq `whisper-large-v3-turbo`; with no keys at all the browser's
+   `SpeechRecognition` (`hi-IN`) transcribes and the text is posted instead.
+2. **Step B — intent.** Groq `llama-3.1-8b-instant` in JSON mode, validated field-by-field
+   (an invented customer id or a missing amount is rejected). Otherwise `lib/parser.ts`: a
+   deterministic parser handling `ADD_UDHAAR`, `RECEIVE_PAYMENT`, `CORRECT_ENTRY`, `QUERY_SUMMARY`,
+   `NEEDS_CLARIFICATION` and `RETRY`, including spoken Hindi numbers (*teen sau chaalis* = 340),
+   Devanagari transcripts, and first-name collisions. A half-answered question is carried over: the
+   client keeps the held amount or customer and the next utterance completes it.
+3. **Step C — write.** Supabase tables `customers` / `transactions` written through `security definer`
+   RPCs (`add_transaction`, `correct_transaction`, `undo_transaction`, `recompute_balances`) so the
+   stored balance can never drift from the transaction history. Without keys the updated ledger is
+   returned to the browser and persisted in `localStorage` (explicitly demo-scoped).
+4. **Step D — speak.** Hinglish confirmation → Sarvam `bulbul:v3` (speaker `shubh`, `hi-IN`) base64
+   audio, falling back to `window.speechSynthesis`.
+
+---
+
+## Quick start (zero-key demo)
 
 ```sh
-npx vite build                      # node-server preset -> .output
-node .output/server/index.mjs       # preview the production bundle on :3000
+npm install
+npm run dev
 ```
 
-To produce the exact artifact Vercel runs:
+Open http://localhost:3000, tap the mic (or any sample chip) and speak. Nothing else is required.
 
 ```sh
-NITRO_PRESET=vercel npx vite build # -> .vercel/output (Build Output API v3)
+npm test          # vitest — parser, Hindi numbers/transliteration, ledger math
+npm run typecheck # tsc --noEmit
+npm run lint      # eslint + prettier
+npm run build     # production build (Vercel artifact)
 ```
+
+### Optional: real keys
+
+```sh
+cp .env.example .env.local
+```
+
+| Variable | Enables | Get it from |
+| --- | --- | --- |
+| `SARVAM_API_KEY` | Server STT (`saaras:v4`) + TTS (`bulbul:v3`) | [indus.sarvam.ai](https://indus.sarvam.ai/key-management) |
+| `GROQ_API_KEY` | Intent model + Whisper STT fallback | [console.groq.com](https://console.groq.com/keys) |
+| `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Shared persistence across devices | Supabase → Settings → API |
+
+Every variable is optional and independently degrades: no Sarvam → Groq STT → browser recognition;
+no Groq → local parser; no Supabase → local ledger. `/api/capabilities` reports what is active and
+the transcript card shows it per turn (`Brain · local rules` vs `Brain · llama-3.1-8b`).
+
+### Supabase setup
+
+1. Create a project, open the **SQL editor**, paste [`supabase/schema.sql`](supabase/schema.sql) and run it.
+   *(The schema lives here as a plain file — `supabase/migrations/` in this repo is managed by Lovable
+   and is not edited by hand.)*
+2. Copy the project URL + service role key into `.env.local`.
+3. The first request auto-seeds the six demo customers and their week of transactions; `/api/ledger`
+   seeds again if the tables are ever empty.
+
+Tables: `customers` (name, Devanagari name, locality, phone) and `transactions`
+(`credit` = udhaar given, `payment` = cash received). Balances are stored on `customers.balance` and
+mutated **only** inside the RPC functions.
 
 ---
 
 ## Deploy to Vercel
 
-The build is already Vercel-ready: Nitro's `vercel` preset is selected automatically when `VERCEL=1`
-is present (i.e. during a Vercel build) and emits `.vercel/output`.
+1. Push to GitHub (`github.com/thelakshmi/bol-bahi-saathi`).
+2. **vercel.com/new** → import the repo. The Next.js preset is auto-detected; `vercel.json` pins the
+   build command.
+3. Add the env vars from `.env.example` (or deploy key-less — the demo still works).
+4. Every push to `main` deploys; every PR gets a preview URL.
 
-1. Push this repo to GitHub (it already lives at `github.com/thelakshmi/bol-bahi-saathi`).
-2. Go to **vercel.com/new** → import the repository.
-3. Vercel detects the TanStack Start framework preset. The `vercel.json` in the repo pins
-   `buildCommand: npm run build` and the install command, so nothing else has to be filled in.
-4. Deploy. Every push to `main` produces a production deployment; every PR gets a preview URL.
-
-Fallback settings if the framework preset is not detected: **Framework** `TanStack Start`,
-**Build Command** `npm run build`, **Output Directory** `.vercel/output`, **Install Command**
-`npm install`.
-
-Lovable keeps working as before: inside a Lovable sandbox build the config package forces the
-`cloudflare-module` preset, so the Lovable preview still deploys to Cloudflare Workers.
+The PWA manifest (`/manifest.webmanifest`), generated icons and `public/sw.js` make it installable on
+Android/iOS home screens.
 
 ---
 
-## Demo data and limitations
+## Project structure
 
-- Eight sample customers and seven days of trading (26 entries) are preloaded. The demo calendar is
-  fixed (`dayOffset 0` = today), so the server render and the browser render always agree — no
-  hydration flicker at midnight.
-- Changes are stored in `localStorage` and persist after a refresh in the same browser. Use
-  **Reset demo data** in the sidebar to restore the original sample ledger.
-- Unsupported or incomplete phrases are never silently saved. A missing amount or an unknown
-  customer produces a clarification, not a wrong entry.
-- Speech recognition and synthesis are browser-provided. There is no Gnani Prisma v3.0 STT or
-  Timbre v3.0 TTS connection, no speaker verification, no noise cancellation and no latency
-  guarantee in this prototype.
-- Data stays in the current browser. This is a demo, not a production ledger, multi-device service,
-  accounting system or security-reviewed financial product.
+```
+app/
+  page.tsx                    # single screen, renders <DukaanApp/>
+  layout.tsx  manifest.ts     # metadata + PWA manifest
+  api/voice-transaction/      # Step A → B → C → D pipeline
+  api/ledger · api/undo · api/capabilities
+components/                   # StoreHeader, SummaryCard, KhataCard, TranscriptCard,
+                               # ActionBar, ConfirmSheet, DukaanApp, SwRegister
+hooks/useVoicePipeline.ts     # MediaRecorder + SpeechRecognition capture, API round trip, TTS
+hooks/useMarketNoise.ts       # Web Audio bazaar/traffic ambience
+lib/parser.ts                 # the zero-key brain (disambiguation, correction, clarification)
+lib/hindi.ts                  # Devanagari transliteration + spoken-number parsing
+lib/ai/{stt,intent,tts}.ts    # Sarvam / Groq adapters with fallbacks
+lib/{ledger,storage,seed}.ts  # pure math, Supabase/local storage layer, demo seed
+supabase/schema.sql           # tables + atomic RPC functions (paste into SQL editor)
+tests/                        # vitest: parser, hindi, ledger
+scripts/generate-icons.mjs    # regenerates public/icons (node scripts/generate-icons.mjs)
+```
 
-## Screenshots
+---
 
-`/screenshots` holds the deck-ready captures (desktop + mobile) used in the pitch:
-dashboard, voice conversation, draft review, customer khata and the 7-day cashflow chart.
+## Demo data & limitations
 
-## Future voice integration
-
-The voice interaction is isolated from the ledger's confirmation and calculation flow. A real
-provider (Gnani Prisma v3.0 for STT, Timbre v3.0 for TTS) can be connected behind an explicit
-service adapter without changing the review-before-save behaviour. No provider keys or credentials
-are included in this prototype.
+- Six believable kirana customers are seeded (including **two Rameshs** in different localities so
+  disambiguation is visible immediately) plus seven days of transactions.
+- Without Supabase, state lives in `localStorage` under `dukaan-saathi-ledger-v1` — **demo-scoped, not
+  production financial storage**. Refresh persists; a private window keeps it in memory.
+- Speech recognition/synthesis is browser- and provider-dependent; there is no noise cancellation,
+  no latency guarantee and no speaker verification in this prototype.
+- Nothing is written to the khata without a parsed amount and an identified customer: uncertainty
+  produces a clarifying question, never a wrong entry.
+- The `screenshots/` folder holds the original pitch-deck captures of the earlier TanStack prototype;
+  the app itself has since been rebuilt on Next.js.
