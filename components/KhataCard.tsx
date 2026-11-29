@@ -57,9 +57,7 @@ export default function KhataCard({ customer, balance, transactions }: Props) {
 
           <span className="mt-1 flex items-center gap-1.5 text-[11.5px] text-muted">
             <Clock3 size={11} />
-            {latest ? relativeLabel(latest.createdAt) : "no entries"}
-            <span aria-hidden>·</span>
-            {mine.length} {mine.length === 1 ? "entry" : "entries"}
+            {latest ? relativeLabel(latest.createdAt) : "nayi khata"}
           </span>
         </span>
 
@@ -89,22 +87,22 @@ export default function KhataCard({ customer, balance, transactions }: Props) {
           }`}
         >
           <MessageCircle size={13} strokeWidth={2.3} />
-          {balance > 0 ? "WhatsApp reminder" : "Send thanks"}
+          WhatsApp
         </a>
 
-        <a
-          href={`tel:+${customer.phone}`}
-          className="ml-auto text-[12px] font-medium text-muted underline decoration-line underline-offset-4"
-        >
-          +{customer.phone.slice(0, 2)} {customer.phone.slice(2, 7)} {customer.phone.slice(7)}
-        </a>
+        {customer.phone.length >= 10 && (
+          <a
+            href={`tel:+${customer.phone}`}
+            className="ml-auto text-[12px] font-medium text-muted underline decoration-line underline-offset-4"
+          >
+            +{customer.phone.slice(0, 2)} {customer.phone.slice(2, 7)} {customer.phone.slice(7)}
+          </a>
+        )}
       </div>
 
       {open && (
         <div className="border-t border-line/70 bg-canvas px-3.5 py-3">
-          <p className="mb-2 text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted">
-            Recent entries
-          </p>
+          <p className="mb-2 text-[12.5px] font-bold text-ink">Recent entries</p>
           <ul className="space-y-2">
             {mine.slice(0, 5).map((transaction) => (
               <li

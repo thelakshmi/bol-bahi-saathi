@@ -1,5 +1,5 @@
 import { dayKey, isToday } from "@/lib/format";
-import type { Ledger, Transaction } from "@/lib/types";
+import type { Customer, Ledger, Transaction } from "@/lib/types";
 
 /** Net udhaar a customer still owes: credits minus payments. */
 export function balanceForCustomer(transactions: Transaction[], customerId: string) {
@@ -107,6 +107,63 @@ export function makeTransaction(input: {
     type: input.type,
     note: input.note ?? (input.type === "credit" ? "Voice khata entry" : "Payment received"),
     createdAt: input.createdAt ?? new Date().toISOString(),
+  };
+}
+
+/* -------------------------------------------------------------------------- */
+/* Customers typed in by hand                                                  */
+/* -------------------------------------------------------------------------- */
+
+/** "Ramesh Patil" → "RP", "सुनीता देवी" → "सुद". */
+export function initialsFor(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  return (
+    parts
+      .slice(0, 2)
+      .map((part) => Array.from(part)[0] ?? "")
+      .join("") || "?"
+  ).toUpperCase();
+}
+
+/** URL-safe id fragment: "Ramesh Patil" → "ramesh-patil". */
+export function slugify(name: string) {
+  return (
+    name
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}]+/gu, "-")
+      .replace(/^-+|-+$/g, "") || "customer"
+  );
+}
+
+/** Accepts "9876543210", "09876543210", "+91 98765 43210" → "919876543210". */
+export function normalizePhone(raw: string) {
+  const digits = (raw ?? "").replace(/\D/g, "");
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.startsWith("0") && digits.length === 11) return `91${digits.slice(1)}`;
+  return digits;
+}
+
+function hasDevanagari(text: string) {
+  return /[ऀ-ॿ]/.test(text);
+}
+
+/** A customer the shopkeeper just typed in — no Devanagari required. */
+export function makeCustomer(input: {
+  name: string;
+  locality?: string;
+  phone?: string;
+  id?: string;
+}): Customer {
+  const name = input.name.trim();
+  const locality = input.locality?.trim() ?? "";
+  return {
+    id: input.id ?? `c-${slugify(name)}-${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    nameHi: hasDevanagari(name) ? name : "",
+    initials: initialsFor(name),
+    locality,
+    localityHi: hasDevanagari(locality) ? locality : "",
+    phone: normalizePhone(input.phone ?? ""),
   };
 }
 

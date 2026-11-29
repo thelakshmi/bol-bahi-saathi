@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, RefreshCw, Sparkles, Timer, Volume2, X } from "lucide-react";
+import { CheckCircle2, Timer, Volume2, X } from "lucide-react";
 
 import { formatRupees } from "@/lib/format";
 import type { VoiceResponse } from "@/lib/types";
@@ -59,16 +59,7 @@ export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
   return (
     <section className="transcript-card px-3.5 py-3" aria-live="polite">
       <header className="flex items-center gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted">
-          {turn.sttProvider === "none" ? (
-            <RefreshCw size={12} />
-          ) : (
-            <Sparkles size={12} className="text-accent" />
-          )}
-          Live transcript & AI parse
-        </span>
-
-        <span className={`badge-pill ml-auto ${badgeTone(turn.intent)}`}>
+        <span className={`badge-pill ${badgeTone(turn.intent)}`}>
           {cleared ? <CheckCircle2 size={11} /> : null}
           {actionLabel(turn)}
         </span>
@@ -77,7 +68,7 @@ export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
           type="button"
           onClick={onDismiss}
           aria-label="Dismiss transcript"
-          className="grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-surface-alt"
+          className="ml-auto grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-surface-alt"
         >
           <X size={13} />
         </button>
@@ -92,13 +83,10 @@ export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
       <footer className="mt-2.5 flex flex-wrap items-center gap-1.5">
         <span className="badge-pill bg-surface-alt text-ink-soft">
           <Timer size={11} />
-          {seconds}s round trip
+          {seconds}s
         </span>
         <span className="badge-pill bg-surface-alt text-ink-soft">
-          STT · {turn.sttProvider === "none" ? "browser" : turn.sttProvider}
-        </span>
-        <span className="badge-pill bg-surface-alt text-ink-soft">
-          Brain · {turn.intentProvider === "groq" ? "llama-3.1-8b" : "local rules"}
+          {turn.intentProvider === "groq" ? "llama-3.1-8b" : "local rules"}
         </span>
         {turn.sttNeedsClientRetry && (
           <span className="badge-pill badge-danger">STT key missing</span>
@@ -108,7 +96,11 @@ export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
           onClick={onReplay}
           className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-line px-2.5 py-1 text-[11.5px] font-semibold text-brand"
         >
-          {turn.sttNeedsClientRetry ? <RefreshCw size={11} /> : <Volume2 size={11} />}
+          {turn.sttNeedsClientRetry ? (
+            <Volume2 size={11} className="opacity-60" />
+          ) : (
+            <Volume2 size={11} />
+          )}
           Sunao
         </button>
       </footer>

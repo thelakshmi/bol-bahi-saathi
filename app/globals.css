@@ -265,17 +265,22 @@ body {
   }
 }
 
-/* Live waveform driven by the mic analyser; falls back to a soft idle pulse. */
+/* Live waveform driven by the mic analyser; hidden until recording starts. */
 .waveform-canvas {
   width: 100%;
   height: 44px;
   display: block;
+  overflow: hidden;
+  transition:
+    height 0.22s ease,
+    opacity 0.22s ease,
+    margin 0.22s ease;
 }
 
-.noise-toggle[data-active="true"] {
-  background: var(--color-accent-soft);
-  border-color: rgb(217 119 6 / 0.45);
-  color: #92400e;
+.waveform-canvas.is-idle {
+  height: 0;
+  opacity: 0;
+  margin: 0;
 }
 
 /* -------------------------------------------------------------------------- */

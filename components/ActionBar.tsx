@@ -1,41 +1,73 @@
 "use client";
 
-import { Mic, Square, TrafficCone, Volume2, VolumeX } from "lucide-react";
+import { ArrowUp, Mic, Square, Volume2, VolumeX } from "lucide-react";
+import { useRef } from "react";
 
 type Props = {
   listening: boolean;
   processing: boolean;
   voiceLock: boolean;
   soundOn: boolean;
-  noiseActive: boolean;
+  draft: string;
   canvasRef: React.RefObject<HTMLCanvasElement | null>;
+  onDraftChange: (value: string) => void;
+  onSendDraft: () => void;
   onMicToggle: () => void;
-  onToggleNoise: () => void;
   onToggleSound: () => void;
   caption: string;
 };
 
-/** Sticky bottom bar: waveform, giant push-to-talk mic, market noise toggle. */
+/** Sticky bottom bar: type-in box, live waveform, giant push-to-talk mic. */
 export default function ActionBar({
   listening,
   processing,
   voiceLock,
   soundOn,
-  noiseActive,
+  draft,
   canvasRef,
+  onDraftChange,
+  onSendDraft,
   onMicToggle,
-  onToggleNoise,
   onToggleSound,
   caption,
 }: Props) {
-  const busy = processing;
+  const inputRef = useRef<HTMLInputElement>(null);
+  const canSend = draft.trim().length > 0 && !processing;
 
   return (
     <div className="action-bar">
       <div className="action-surface px-3.5 pt-3 pb-3.5">
+        {/* Type instead of speak — same pipeline, same parser. */}
+        <form
+          className="flex items-center gap-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (canSend) onSendDraft();
+          }}
+        >
+          <input
+            ref={inputRef}
+            type="text"
+            value={draft}
+            onChange={(event) => onDraftChange(event.target.value)}
+            placeholder="Ya yahan likhiye…"
+            aria-label="Bolne ki jagah likhiye"
+            disabled={processing}
+            className="min-w-0 flex-1 rounded-full border border-line bg-surface-alt px-4 py-2.5 text-[14.5px] text-ink placeholder:text-muted/80 focus:border-brand/40 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20"
+          />
+          <button
+            type="submit"
+            disabled={!canSend}
+            aria-label="Likha hua bhejein"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand text-[#F6F3EC] transition disabled:opacity-35"
+          >
+            <ArrowUp size={17} strokeWidth={2.6} />
+          </button>
+        </form>
+
         <canvas
           ref={canvasRef}
-          className="waveform-canvas"
+          className={`waveform-canvas${listening ? "" : " is-idle"}`}
           width={640}
           height={44}
           aria-hidden
@@ -45,58 +77,59 @@ export default function ActionBar({
         <div className="mt-2 flex items-center justify-between gap-2">
           <button
             type="button"
-            data-active={noiseActive}
-            onClick={onToggleNoise}
-            aria-pressed={noiseActive}
-            className="noise-toggle flex max-w-[104px] flex-col items-center gap-1 rounded-2xl border border-line bg-surface px-2.5 py-2 text-center text-[10px] font-semibold leading-tight text-ink-soft transition"
-          >
-            <TrafficCone size={16} strokeWidth={2} className={noiseActive ? "text-accent" : ""} />
-            Simulate Market Noise
-          </button>
-
-          <button
-            type="button"
-            data-listening={listening}
-            className="mic-halo mic-button"
-            onClick={onMicToggle}
-            disabled={busy || !voiceLock}
-            aria-label={
-              busy
-                ? "Processing"
-                : listening
-                  ? "Stop recording"
-                  : voiceLock
-                    ? "Tap to speak"
-                    : "Voice lock is off"
-            }
-            style={!voiceLock ? { opacity: 0.45 } : undefined}
-          >
-            {busy ? (
-              <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/40 border-t-white" />
-            ) : listening ? (
-              <Square size={22} fill="currentColor" strokeWidth={1.5} />
-            ) : (
-              <Mic size={26} strokeWidth={1.9} />
-            )}
-          </button>
-
-          <button
-            type="button"
             onClick={onToggleSound}
             aria-pressed={soundOn}
-            aria-label={soundOn ? "Mute Saathi" : "Unmute Saathi"}
-            className="flex max-w-[104px] flex-col items-center gap-1 rounded-2xl border border-line bg-surface px-2.5 py-2 text-center text-[10px] font-semibold leading-tight text-ink-soft"
+            title={soundOn ? "Saathi bol raha hai — band karein" : "Saathi chup hai — sunaiye"}
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-soft transition"
           >
-            {soundOn ? (
-              <Volume2 size={16} strokeWidth={2} className="text-brand" />
+            {soundOn ? <Volume2 size={17} /> : <VolumeX size={17} />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onMicToggle}
+            disabled={processing || !voiceLock}
+            aria-label={
+              listening
+                ? "Recording — tap to finish"
+                : voiceLock
+                  ? "Start voice entry"
+                  : "Mic muted by voice lock"
+            }
+            aria-pressed={listening}
+            data-listening={listening}
+            className="mic-halo mic-button"
+          >
+            {processing ? (
+              <span
+                className="h-5 w-5 animate-spin rounded-full border-2 border-white/40 border-t-white"
+                aria-hidden
+              />
+            ) : listening ? (
+              <Square size={26} fill="currentColor" strokeWidth={0} aria-hidden />
             ) : (
-              <VolumeX size={16} strokeWidth={2} />
+              <Mic size={28} strokeWidth={2.1} aria-hidden />
             )}
-            Saathi {soundOn ? "bol raha hai" : "chup hai"}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              inputRef.current?.focus();
+            }}
+            aria-label="Type karna hai? Box par aayein"
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-soft transition"
+          >
+            <ArrowUp size={17} strokeWidth={2.4} className="rotate-90" />
           </button>
         </div>
 
-        <p className="mt-2 text-center text-[11.5px] font-semibold tracking-[0.06em] text-muted uppercase">
+        <p
+          className={`mt-2 text-center text-[11.5px] font-semibold ${
+            listening ? "text-danger" : "text-muted"
+          }`}
+          aria-live="polite"
+        >
           {caption}
         </p>
       </div>

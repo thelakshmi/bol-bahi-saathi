@@ -1,30 +1,22 @@
 "use client";
 
-import {
-  Activity,
-  ArrowUpRight,
-  AudioLines,
-  IndianRupee,
-  Loader2,
-  RefreshCw,
-  Sparkles,
-  TriangleAlert,
-} from "lucide-react";
+import { AudioLines, IndianRupee, Loader2, Plus, RefreshCw, TriangleAlert } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import ActionBar from "@/components/ActionBar";
+import AddSheet from "@/components/AddSheet";
 import ConfirmSheet from "@/components/ConfirmSheet";
 import KhataCard from "@/components/KhataCard";
 import StoreHeader from "@/components/StoreHeader";
 import SummaryCard from "@/components/SummaryCard";
 import TranscriptCard from "@/components/TranscriptCard";
-import { useMarketNoise } from "@/hooks/useMarketNoise";
 import { useVoicePipeline, type PendingClarification } from "@/hooks/useVoicePipeline";
 import { dateTimeLabel, formatRupees } from "@/lib/format";
 import { balanceForCustomer, summaryFor, todayTransactions } from "@/lib/ledger";
 import { createSeedLedger } from "@/lib/seed";
 import type {
   Capabilities,
+  Customer,
   Ledger,
   StorageProvider,
   Transaction,
@@ -33,14 +25,12 @@ import type {
 
 const LEDGER_KEY = "dukaan-saathi-ledger-v1";
 
-/** Demo phrases that exercise every branch of the parser, in order. */
+/** Short demo phrases — one per parser branch, one scrollable row. */
 const SAMPLES = [
-  "Ramesh ko 340 udhaar likh do",
-  "Shivaji Nagar waale Ramesh ke teen sau chaalis likh do",
-  "Kavita ne 200 jama kiye",
-  "nahi, 430",
-  "Aaj kitna udhaar gaya?",
-  "Meena ka baki kitna hai?",
+  "Ramesh ko 340 udhaar",
+  "Kavita ne 200 jama",
+  "Aaj kitna udhaar?",
+  "Meena ka baki?",
 ];
 
 type PendingWrite = { transaction: Transaction; balance: number | null };
@@ -69,10 +59,11 @@ export default function DukaanApp() {
   const [voiceLock, setVoiceLock] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
   const [status, setStatus] = useState<"idle" | "recording" | "processing">("idle");
+  const [draft, setDraft] = useState("");
+  const [addSheetOpen, setAddSheetOpen] = useState(false);
 
   const ledgerRef = useRef<Ledger | null>(null);
   const pendingRef = useRef<PendingClarification | null>(null);
-  const noise = useMarketNoise();
 
   useEffect(() => {
     ledgerRef.current = ledger;
@@ -95,6 +86,8 @@ export default function DukaanApp() {
         const ledgerData = (await ledgerResponse.json()) as {
           storage: StorageProvider;
           ledger: Ledger;
+          fallback?: boolean;
+          configured?: boolean;
         };
         if (cancelled) return;
 
@@ -105,6 +98,13 @@ export default function DukaanApp() {
             ? (readLocalLedger() ?? ledgerData.ledger)
             : ledgerData.ledger,
         );
+
+        // Keys are present but the schema has not been created yet.
+        if (ledgerData.fallback && ledgerData.configured) {
+          setNotice(
+            "Supabase keys mil gayin, par database taiyar nahi — supabase/schema.sql ko Supabase SQL editor mein paste karke chalayein.",
+          );
+        }
       } catch {
         if (!cancelled) {
           setLedger(createSeedLedger());
@@ -226,6 +226,72 @@ export default function DukaanApp() {
   }, [pendingWrite, pipeline, refresh, storage]);
 
   /* ---------------------------------------------------------------------- */
+  /* Manual writes: add customer + typed entry (same ledger, no voice)       */
+  /* ---------------------------------------------------------------------- */
+
+  const addCustomer = useCallback(
+    async (input: { name: string; locality: string; phone: string }) => {
+      const response = await fetch("/api/customers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...input,
+          ledger: storage === "local" ? ledgerRef.current : undefined,
+        }),
+      });
+      const data = (await response.json()) as {
+        ok: boolean;
+        customer?: Customer;
+        ledger?: Ledger;
+        error?: string;
+      };
+      if (!data.ok || !data.ledger || !data.customer)
+        throw new Error(data.error ?? "Save nahi ho paya.");
+      setLedger(data.ledger);
+      setNotice(`${data.customer.name} ka khata khul gaya.`);
+    },
+    [storage],
+  );
+
+  const addEntry = useCallback(
+    async (input: {
+      customerId: string;
+      amount: number;
+      type: "credit" | "payment";
+      note: string;
+    }) => {
+      const response = await fetch("/api/entries", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...input,
+          ledger: storage === "local" ? ledgerRef.current : undefined,
+        }),
+      });
+      const data = (await response.json()) as {
+        ok: boolean;
+        ledger?: Ledger;
+        transaction?: Transaction;
+        balance?: number;
+        error?: string;
+      };
+      if (!data.ok || !data.ledger || !data.transaction)
+        throw new Error(data.error ?? "Entry save nahi hui.");
+      setLedger(data.ledger);
+      setNotice(null);
+      setPendingWrite({ transaction: data.transaction, balance: data.balance ?? null });
+    },
+    [storage],
+  );
+
+  const sendDraft = useCallback(() => {
+    const text = draft.trim();
+    if (!text) return;
+    setDraft("");
+    void pipeline.sendText(text);
+  }, [draft, pipeline]);
+
+  /* ---------------------------------------------------------------------- */
   /* Derived                                                                 */
   /* ---------------------------------------------------------------------- */
 
@@ -242,15 +308,14 @@ export default function DukaanApp() {
   }, [ledger]);
 
   const caption = useMemo(() => {
-    if (status === "processing") return "Saathi soch raha hai…";
-    if (status === "recording") return "Sun raha hoon · tap to finish";
-    if (!voiceLock) return "Voice lock off · mic muted";
-    if (!pipeline.speechSupported && !caps?.stt.length)
-      return "Mic unavailable · try a sample phrase";
+    if (status === "processing") return "Soch raha hoon…";
+    if (status === "recording") return "Sun raha hoon…";
+    if (!voiceLock) return "Voice lock band";
+    if (!pipeline.speechSupported && !caps?.stt.length) return "Mic nahi mila — likh kar bhejein";
     return "Tap to Speak / बोलिए";
   }, [caps?.stt.length, pipeline.speechSupported, status, voiceLock]);
 
-  const paddingBottom = 176 + (turn ? 150 : 0) + (pendingWrite ? 104 : 0);
+  const paddingBottom = 224 + (turn ? 150 : 0) + (pendingWrite ? 104 : 0);
 
   /* ---------------------------------------------------------------------- */
 
@@ -302,46 +367,43 @@ export default function DukaanApp() {
           {status === "processing" && (
             <div className="flex items-center gap-2 rounded-2xl bg-brand-soft px-3.5 py-2.5 text-[12.5px] font-semibold text-brand">
               <Loader2 size={14} className="animate-spin" />
-              STT → intent parser → khata update chal raha hai…
+              Soch raha hoon…
             </div>
           )}
 
-          {/* Sample phrases: the fastest way to demo every parser branch. */}
-          <section>
-            <p className="mb-2 flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted">
-              <Sparkles size={12} className="text-accent" />
-              Try a phrase
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {SAMPLES.map((sample) => (
-                <button
-                  key={sample}
-                  type="button"
-                  className="chip"
-                  onClick={() => void pipeline.sendText(sample)}
-                  disabled={status === "processing"}
-                >
-                  {sample}
-                </button>
-              ))}
-            </div>
-          </section>
+          {/* Four short phrases, one scrollable row — every parser branch. */}
+          <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {SAMPLES.map((sample) => (
+              <button
+                key={sample}
+                type="button"
+                className="chip shrink-0"
+                onClick={() => void pipeline.sendText(sample)}
+                disabled={status === "processing"}
+              >
+                {sample}
+              </button>
+            ))}
+          </div>
 
           {/* Khata list */}
           <section>
-            <header className="mb-2 flex items-end justify-between">
-              <div>
-                <p className="flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted">
-                  <ArrowUpRight size={12} className="text-accent" />
-                  Customer khata
+            <header className="mb-2 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <h2 className="text-[17px] font-extrabold leading-tight text-ink">Khata</h2>
+                <p className="text-[12px] leading-tight text-muted">
+                  {formatRupees(summary.outstanding)} baaki · {summary.withBalance} of{" "}
+                  {summary.customerCount} log
                 </p>
-                <h2 className="text-[17px] font-extrabold leading-tight text-ink">
-                  {summary.withBalance} of {summary.customerCount} have baki
-                </h2>
               </div>
-              <span className="badge-pill bg-surface-alt text-ink-soft">
-                {formatRupees(summary.outstanding)} total
-              </span>
+              <button
+                type="button"
+                onClick={() => setAddSheetOpen(true)}
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand px-3.5 py-2 text-[12.5px] font-bold text-[#F6F3EC] shadow-[0_8px_18px_-12px_rgb(18_48_36_/_0.9)] transition active:scale-95"
+              >
+                <Plus size={14} strokeWidth={2.6} />
+                Add
+              </button>
             </header>
 
             <div className="space-y-2.5">
@@ -358,10 +420,7 @@ export default function DukaanApp() {
 
           {/* Today's activity */}
           <section className="rounded-[18px] border border-line bg-surface p-3.5">
-            <p className="mb-2 flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-muted">
-              <Activity size={12} className="text-brand" />
-              Aaj ki halchal
-            </p>
+            <h2 className="mb-2.5 text-[13.5px] font-bold text-ink">Aaj</h2>
 
             <ul className="space-y-2.5">
               {today.slice(0, 8).map((transaction) => {
@@ -405,23 +464,12 @@ export default function DukaanApp() {
             </ul>
           </section>
 
-          {/* Pipeline status — which providers are live right now. */}
-          <footer className="flex flex-wrap items-center gap-1.5 pb-4">
-            <span
-              className={`badge-pill ${
-                storage === "supabase" ? "badge-brand" : "bg-surface-alt text-ink-soft"
-              }`}
-            >
-              {storage === "supabase" ? "Supabase · live ledger" : "Demo mode · local storage"}
-            </span>
-            <span className="badge-pill bg-surface-alt text-ink-soft">
-              STT · {caps?.stt.length ? caps.model.stt : "browser"}
-            </span>
-            <span className="badge-pill bg-surface-alt text-ink-soft">
-              Brain · {caps?.model.intent}
-            </span>
-            <span className="badge-pill bg-surface-alt text-ink-soft">
-              Voice · {caps?.model.tts}
+          {/* One quiet status line — the details live in the transcript card. */}
+          <footer className="flex items-center gap-2 pb-4">
+            <span className="text-[11.5px] text-muted">
+              {storage === "supabase"
+                ? "Live ledger · Supabase"
+                : "Demo khata · is browser mein save"}
             </span>
             <button
               type="button"
@@ -463,18 +511,27 @@ export default function DukaanApp() {
             processing={status === "processing"}
             voiceLock={voiceLock}
             soundOn={soundOn}
-            noiseActive={noise.active}
+            draft={draft}
             canvasRef={pipeline.canvasRef}
+            onDraftChange={setDraft}
+            onSendDraft={sendDraft}
             onMicToggle={() => {
               if (status === "recording") pipeline.stop();
               else void pipeline.start();
             }}
-            onToggleNoise={noise.toggle}
             onToggleSound={() => setSoundOn((value) => !value)}
             caption={caption}
           />
         </div>
       </div>
+
+      <AddSheet
+        open={addSheetOpen}
+        customers={ledger.customers}
+        onClose={() => setAddSheetOpen(false)}
+        onAddCustomer={addCustomer}
+        onAddEntry={addEntry}
+      />
     </div>
   );
 }

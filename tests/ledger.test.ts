@@ -3,7 +3,11 @@ import { describe, expect, it } from "vitest";
 import {
   balanceForCustomer,
   balanceForCustomer as balance,
+  initialsFor,
+  makeCustomer,
+  normalizePhone,
   outstandingTotal,
+  slugify,
   summaryFor,
   todayTransactions,
   totalsForDay,
@@ -78,5 +82,31 @@ describe("whatsapp reminder", () => {
     expect(link.startsWith("https://wa.me/91")).toBe(true);
     expect(decodeURIComponent(link)).toContain("1,220");
     expect(decodeURIComponent(link)).toContain(customer.name);
+  });
+});
+
+describe("hand-typed customers", () => {
+  it("normalises Indian mobile numbers to 91-prefixed digits", () => {
+    expect(normalizePhone("9876543210")).toBe("919876543210");
+    expect(normalizePhone("09876543210")).toBe("919876543210");
+    expect(normalizePhone("+91 98765 43210")).toBe("919876543210");
+  });
+
+  it("derives initials and a URL-safe id from the name", () => {
+    expect(initialsFor("Ramesh Patil")).toBe("RP");
+    expect(slugify("Sunita  Devi")).toBe("sunita-devi");
+  });
+
+  it("creates a zero-balance customer that the parser can still match", () => {
+    const customer = makeCustomer({
+      name: "Sunita Devi",
+      locality: "Kothrud",
+      phone: "9876543210",
+    });
+    expect(customer.id.startsWith("c-sunita-devi-")).toBe(true);
+    expect(customer.initials).toBe("SD");
+    expect(customer.phone).toBe("919876543210");
+    expect(customer.nameHi).toBe("");
+    expect(makeCustomer({ name: "सुनीता देवी" }).nameHi).toBe("सुनीता देवी");
   });
 });

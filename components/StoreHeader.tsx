@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronRight, Lock, LockOpen, Store } from "lucide-react";
+import { Lock, LockOpen, Store } from "lucide-react";
 
 import { useEffect, useState } from "react";
 
@@ -56,11 +56,6 @@ export default function StoreHeader({ voiceLock, onToggleVoiceLock }: Props) {
           )}
           Voice Lock: {voiceLock ? "Active" : "Off"}
         </button>
-
-        <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-medium text-muted">
-          {voiceLock ? "Mic ready" : "Mic muted"}
-          <ChevronRight size={13} />
-        </span>
       </div>
     </header>
   );

@@ -31,5 +31,5 @@ use the editor.
 
 ## Prototype architecture
 
-- Keep hackathon ledger state and pure transaction parsing/calculation helpers in `src/lib/dukaan-demo.ts`, with the interactive prototype at `/`; this separates demo logic from presentation and keeps the stack's file-based route as the app entry point.
+- Keep pure transaction parsing/calculation helpers in `lib/` (`lib/parser.ts`, `lib/hindi.ts`, `lib/ledger.ts`) and route state through `components/DukaanApp.tsx`; this separates demo logic from presentation and keeps `/` as the app entry point.
 - Keep prototype persistence browser-local and explicitly demo-scoped; do not treat local storage as production financial record storage.

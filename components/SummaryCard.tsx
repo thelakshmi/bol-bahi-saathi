@@ -15,7 +15,7 @@ export default function SummaryCard({ outstanding, todayCredit, todayPayment }: 
       <div className="flex items-start justify-between gap-3">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-white/60">
-            Total pending udhaar
+            Baaki udhaar
           </p>
           <p className="balance-amount mt-1 text-[34px] font-extrabold leading-none">
             {formatRupees(outstanding)}
@@ -29,13 +29,13 @@ export default function SummaryCard({ outstanding, todayCredit, todayPayment }: 
       <div className="summary-grid mt-4">
         <div className="summary-cell">
           <p className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-white/60">
-            <ArrowUpRight size={12} className="text-[#F0B36A]" /> Udhaar given today
+            <ArrowUpRight size={12} className="text-[#F0B36A]" /> Aaj udhaar
           </p>
           <p className="balance-amount mt-0.5 text-[17px] font-bold">{formatRupees(todayCredit)}</p>
         </div>
         <div className="summary-cell">
           <p className="flex items-center gap-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-white/60">
-            <ArrowDownLeft size={12} className="text-[#8FD3AE]" /> Cash received today
+            <ArrowDownLeft size={12} className="text-[#8FD3AE]" /> Aaj jama
           </p>
           <p className="balance-amount mt-0.5 text-[17px] font-bold">
             {formatRupees(todayPayment)}

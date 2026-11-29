@@ -21,9 +21,10 @@ cream canvas `#FAF8F5`, forest green `#1B4332`, terracotta `#D97706`.
 | **Header** | Store name, "Store Open" badge, and the **Voice Lock** pill (mic armed / muted) |
 | **Summary card** | Total pending udhaar, today's udhaar given, today's cash received |
 | **Customer khata** | Name, locality tag, last-transaction time, pending balance, one-tap **WhatsApp** reminder (`wa.me` link with a pre-filled Hinglish message) |
-| **Transcript card** | Live transcript, parsed-action badge (`Self-Corrected → ₹430`), STT/brain providers, round-trip latency in ms |
-| **Action bar** | Giant push-to-talk mic with a live waveform, sample utterance chips, and a **Simulate Market Noise** toggle (Web Audio bazaar/traffic ambience fed into the mic) |
-| **Undo** | Every write has a **10-second undo** with a draining countdown |
+| **Transcript card** | Live transcript, parsed-action badge (`Self-Corrected → ₹430`), round-trip latency, one-tap replay |
+| **Action bar** | A **type-in box** (same pipeline as speech), giant push-to-talk mic with a live waveform while recording, and one scrollable row of short sample phrases |
+| **Add button** | A **+ Add** sheet for a new customer (name, mohalla, phone) or a hand-typed **udhaar/jama entry** — no voice needed |
+| **Undo** | Every write — spoken or typed — has a **10-second undo** with a draining countdown |
 
 ### The conversation it handles
 
@@ -51,7 +52,7 @@ Browser                                Next.js (App Router)
 │     ├ useVoicePipeline    │────────►│     └ fallback browser SpeechRecognition  │
 │     │  MediaRecorder      │          │                                          │
 │     │  or SpeechRecognition│         │  Step B — intent (strict JSON)           │
-│     ├ useMarketNoise       │  reply  │   Groq llama-3.1-8b-instant               │
+│     ├ AddSheet (typed)    │  reply  │   Groq llama-3.1-8b-instant               │
 │     └ waveform canvas     │◄────────│     └ fallback lib/parser.ts (determinist.)│
 │  speechSynthesis (TTS)    │  audio   │      · disambiguate two Rameshs          │
 │  localStorage ledger      │          │      · mid-sentence correction            │
@@ -66,7 +67,7 @@ Browser                                Next.js (App Router)
                                        │   Sarvam bulbul:v3 (base64 WAV)           │
                                        │     └ fallback speechSynthesis           │
                                        └──────────────────────────────────────────┘
-Other routes: GET /api/ledger · GET/POST /api/undo · GET /api/capabilities · /manifest.webmanifest
+Other routes: GET /api/ledger · GET/POST /api/undo · POST /api/customers · POST /api/entries · GET /api/capabilities · /manifest.webmanifest
 ```
 
 Every step has a key-less fallback, so the demo path never dead-ends.
@@ -99,7 +100,8 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000, tap the mic (or any sample chip) and speak. Nothing else is required.
+Open http://localhost:3000, then tap the mic and speak, tap a sample chip, or type into the box at
+the bottom. Nothing else is required.
 
 ```sh
 npm test          # vitest — parser, Hindi numbers/transliteration, ledger math
@@ -167,10 +169,10 @@ app/
   layout.tsx  manifest.ts     # metadata + PWA manifest
   api/voice-transaction/      # Step A → B → C → D pipeline
   api/ledger · api/undo · api/capabilities
+  api/customers · api/entries # hand-typed customer + manual udhaar/jama rows
 components/                   # StoreHeader, SummaryCard, KhataCard, TranscriptCard,
-                               # ActionBar, ConfirmSheet, DukaanApp, SwRegister
+                               # ActionBar, AddSheet, ConfirmSheet, DukaanApp, SwRegister
 hooks/useVoicePipeline.ts     # MediaRecorder + SpeechRecognition capture, API round trip, TTS
-hooks/useMarketNoise.ts       # Web Audio bazaar/traffic ambience
 lib/parser.ts                 # the zero-key brain (disambiguation, correction, clarification)
 lib/hindi.ts                  # Devanagari transliteration + spoken-number parsing
 lib/ai/{stt,intent,tts}.ts    # Sarvam / Groq adapters with fallbacks

@@ -88,6 +88,22 @@ export async function undoEntry(id: string): Promise<{ balance: number }> {
   return { balance: Number((data as { balance?: number })?.balance ?? 0) };
 }
 
+/** Adds a customer the shopkeeper typed in. Balance starts at zero. */
+export async function insertCustomer(customer: Customer): Promise<void> {
+  const db = supabase();
+  if (!db) throw new Error("Supabase is not configured");
+  const { error } = await db.from("customers").insert({
+    id: customer.id,
+    name: customer.name,
+    name_hi: customer.nameHi,
+    initials: customer.initials,
+    locality: customer.locality,
+    locality_hi: customer.localityHi,
+    phone: customer.phone,
+  });
+  if (error) throw new Error(`insert customer: ${error.message}`);
+}
+
 /* -------------------------------------------------------------------------- */
 /* Row mapping                                                                 */
 /* -------------------------------------------------------------------------- */
