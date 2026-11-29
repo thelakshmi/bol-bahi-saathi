@@ -64,7 +64,7 @@ function baseResponse(overrides: Partial<VoiceResponse>): VoiceResponse {
  * Step A → B → C.
  *
  * 1. Sarvam `saaras` (Groq Whisper fallback) turns the recording into text.
- * 2. Groq `llama-3.1-8b-instant` (deterministic fallback) returns a strict JSON
+ * 2. Groq `qwen/qwen3.8-27b` (deterministic fallback) returns a strict JSON
  *    intent: add udhaar, receive payment, self-correct, clarify or summarise.
  * 3. The ledger is written atomically (Supabase) or returned for local state,
  *    and the Hinglish reply is spoken with Sarvam Bulbul when available.

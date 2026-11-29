@@ -52,7 +52,7 @@ Browser                                Next.js (App Router)
 │     ├ useVoicePipeline    │────────►│     └ fallback browser SpeechRecognition  │
 │     │  MediaRecorder      │          │                                          │
 │     │  or SpeechRecognition│         │  Step B — intent (strict JSON)           │
-│     ├ AddSheet (typed)    │  reply  │   Groq llama-3.1-8b-instant               │
+│     ├ AddSheet (typed)    │  reply  │   Groq qwen/qwen3.8-27b                    │
 │     └ waveform canvas     │◄────────│     └ fallback lib/parser.ts (determinist.)│
 │  speechSynthesis (TTS)    │  audio   │      · disambiguate two Rameshs          │
 │  localStorage ledger      │          │      · mid-sentence correction            │
@@ -78,7 +78,7 @@ Every step has a key-less fallback, so the demo path never dead-ends.
    `model=saaras:v4`, `mode=codemix` (Indic words stay in Devanagari), shop names passed as `keyterms`.
    On failure or a missing key: Groq `whisper-large-v3-turbo`; with no keys at all the browser's
    `SpeechRecognition` (`hi-IN`) transcribes and the text is posted instead.
-2. **Step B — intent.** Groq `llama-3.1-8b-instant` in JSON mode, validated field-by-field
+2. **Step B — intent.** Groq `qwen/qwen3.8-27b` in JSON mode, validated field-by-field
    (an invented customer id or a missing amount is rejected). Otherwise `lib/parser.ts`: a
    deterministic parser handling `ADD_UDHAAR`, `RECEIVE_PAYMENT`, `CORRECT_ENTRY`, `QUERY_SUMMARY`,
    `NEEDS_CLARIFICATION` and `RETRY`, including spoken Hindi numbers (*teen sau chaalis* = 340),
@@ -131,7 +131,7 @@ cp .env.example .env.local
 
 Every variable is optional and independently degrades: no Sarvam → Groq STT → browser recognition;
 no Groq → local parser; no Supabase → local ledger. `/api/capabilities` reports what is active and
-the transcript card shows it per turn (`Brain · local rules` vs `Brain · llama-3.1-8b`).
+the transcript card shows it per turn (`Brain · local rules` vs `Brain · qwen3.8-27b`).
 
 ### Supabase setup
 

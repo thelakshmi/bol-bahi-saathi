@@ -86,7 +86,7 @@ export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
           {seconds}s
         </span>
         <span className="badge-pill bg-surface-alt text-ink-soft">
-          {turn.intentProvider === "groq" ? "llama-3.1-8b" : "local rules"}
+          {turn.intentProvider === "groq" ? "qwen3.8-27b" : "local rules"}
         </span>
         {turn.sttNeedsClientRetry && (
           <span className="badge-pill badge-danger">STT key missing</span>

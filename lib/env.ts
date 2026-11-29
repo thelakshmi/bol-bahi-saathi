@@ -22,7 +22,7 @@ export function capabilities(): Capabilities {
           ? "whisper-large-v3-turbo"
           : "Browser SpeechRecognition",
       intent: hasGroq
-        ? (process.env.GROQ_INTENT_MODEL ?? "llama-3.1-8b-instant")
+        ? (process.env.GROQ_INTENT_MODEL ?? "qwen/qwen3.8-27b")
         : "Local rules parser",
       tts: hasSarvam ? (process.env.SARVAM_TTS_MODEL ?? "bulbul:v3") : "window.speechSynthesis",
     },

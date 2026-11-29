@@ -10,7 +10,7 @@ import type { ParsedIntent } from "@/lib/types";
 /**
  * Step B — code-mix intent, disambiguation and self-correction.
  *
- * Groq (`llama-3.1-8b-instant`) in strict JSON mode when a key is present; the
+ * Groq (`qwen/qwen3.8-27b`) in strict JSON mode when a key is present; the
  * deterministic parser in `lib/parser.ts` is both the zero-key fallback and the
  * safety net when the model returns something unusable. The badge and the spoken
  * reply are always built locally so both paths sound identical.
@@ -99,7 +99,7 @@ export async function parseWithGroq(
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        model: process.env.GROQ_INTENT_MODEL ?? "llama-3.1-8b-instant",
+        model: process.env.GROQ_INTENT_MODEL ?? "qwen/qwen3.8-27b",
         temperature: 0,
         max_tokens: 320,
         response_format: { type: "json_object" },

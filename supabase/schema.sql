@@ -41,6 +41,12 @@ alter table transactions enable row level security;
 -- No policies on purpose: the service-role key bypasses RLS, the anon key cannot
 -- read anything. Add SELECT policies here if you later want a public read path.
 
+-- Explicit grants: some projects have no default table privileges, and without
+-- these the service-role key gets "permission denied for table customers".
+-- RLS above stays on, so the anon key still sees nothing without a policy.
+grant usage on schema public to anon, authenticated, service_role;
+grant select, insert, update, delete on customers, transactions to service_role;
+
 -- ---------------------------------------------------------------------------
 -- Atomic ledger writes — balance + row move together
 -- ---------------------------------------------------------------------------

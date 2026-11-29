@@ -25,8 +25,9 @@ async function say(text, extra = {}) {
   console.log(
     `\n> ${text}` +
       `\n  action=${i.action} status=${i.status} amount=${i.amount ?? "-"} ` +
-      `customer=${i.customerId ?? "-"} badge=${i.badge}` +
+      `customer=${i.customerId ?? "-"} badge=${i.badge} brain=${data.intentProvider ?? "?"}` +
       `\n  reply: ${data.reply}` +
+      (data.audio?.base64 ? " [Sarvam TTS audio]" : " [speechSynthesis]") +
       (pending ? `\n  pending: ${JSON.stringify(pending)}` : ""),
   );
   return data;
