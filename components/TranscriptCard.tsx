@@ -89,7 +89,12 @@ export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
           {turn.intentProvider === "groq" ? "qwen3.8-27b" : "local rules"}
         </span>
         {turn.sttNeedsClientRetry && (
-          <span className="badge-pill badge-danger">STT key missing</span>
+          <span
+            className="badge-pill badge-danger"
+            title={turn.sttError ?? "speech-to-text failed"}
+          >
+            STT fail
+          </span>
         )}
         <button
           type="button"

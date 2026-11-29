@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { convertToWav } from "@/lib/wav";
 import type { Capabilities, Ledger, VoiceResponse } from "@/lib/types";
 
 /**
@@ -149,6 +150,9 @@ export function useVoicePipeline(options: Options) {
             await send({ ...payload, text: fallback, label: "browser" });
             return;
           }
+          onNotice?.(
+            "Mic se kuch samajh nahi aaya — mic ki permission/device check karein, ya neeche likh kar bhejein.",
+          );
         }
 
         setLiveTranscript(result.transcript);
@@ -273,9 +277,15 @@ export function useVoicePipeline(options: Options) {
             teardown();
             return;
           }
-          void toBase64(blob)
-            .then((data) => send({ audio: { data, mime: blob.type || "audio/webm" } }))
-            .finally(teardown);
+          void (async () => {
+            // Sarvam only accepts wav/mp3, so hand it a WAV and keep the raw
+            // webm as the Groq fallback if the browser cannot decode it.
+            const wav = await convertToWav(blob);
+            const audio = wav
+              ? { data: await toBase64(wav), mime: "audio/wav" }
+              : { data: await toBase64(blob), mime: blob.type || "audio/webm" };
+            await send({ audio });
+          })().finally(teardown);
         };
         recorder.start();
         recorderRef.current = recorder;

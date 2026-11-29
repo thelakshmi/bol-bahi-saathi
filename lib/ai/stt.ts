@@ -22,12 +22,25 @@ function toBlob(audio: AudioPayload): Blob {
 }
 
 function fileName(mime: string) {
-  const ext = mime.includes("wav") ? "wav" : mime.includes("mp3") ? "mp3" : "webm";
+  const ext = mime.includes("wav")
+    ? "wav"
+    : mime.includes("mp3") || mime.includes("mpeg")
+      ? "mp3"
+      : mime.includes("ogg") || mime.includes("opus")
+        ? "ogg"
+        : mime.includes("mp4") || mime.includes("m4a")
+          ? "m4a"
+          : "webm";
   return `utterance.${ext}`;
 }
 
 async function withTimeout(signal: AbortSignal | undefined, ms: number) {
   return AbortSignal.any([AbortSignal.timeout(ms), ...(signal ? [signal] : [])]);
+}
+
+/** Provider failures must show up in the dev server / Vercel function logs. */
+function logSttFailure(provider: string, detail: string) {
+  console.error(`[stt] ${provider} failed: ${detail}`);
 }
 
 async function transcribeWithSarvam(
@@ -47,10 +60,14 @@ async function transcribeWithSarvam(
     form.append("language_code", process.env.SARVAM_STT_LANGUAGE);
   }
   // Bias recognition towards the shop's own customer names and localities.
-  const keyterms = [
-    ...customers.map((customer) => customer.name),
-    ...customers.map((customer) => customer.locality),
-  ].slice(0, 50);
+  // Sarvam rejects the whole request on duplicates (two customers in one mohalla
+  // is the normal case in a khata), so dedupe before sending.
+  const keyterms = Array.from(
+    new Set([
+      ...customers.map((customer) => customer.name.trim()).filter(Boolean),
+      ...customers.map((customer) => customer.locality.trim()).filter(Boolean),
+    ]),
+  ).slice(0, 50);
   if (keyterms.length) form.append("keyterms", JSON.stringify(keyterms));
 
   try {
@@ -60,11 +77,19 @@ async function transcribeWithSarvam(
       body: form,
       signal: await withTimeout(signal, 20_000),
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      logSttFailure(
+        "sarvam",
+        `HTTP ${response.status} (${audio.mime}): ${(await response.text()).slice(0, 240)}`,
+      );
+      return null;
+    }
     const payload = (await response.json()) as { transcript?: string };
     const text = (payload.transcript ?? "").trim();
+    if (!text) console.error(`[stt] sarvam returned an empty transcript (${audio.mime})`);
     return text || null;
-  } catch {
+  } catch (error) {
+    logSttFailure("sarvam", error instanceof Error ? error.message : String(error));
     return null;
   }
 }
@@ -89,11 +114,19 @@ async function transcribeWithGroq(
       body: form,
       signal: await withTimeout(signal, 20_000),
     });
-    if (!response.ok) return null;
+    if (!response.ok) {
+      logSttFailure(
+        "groq",
+        `HTTP ${response.status} (${audio.mime}): ${(await response.text()).slice(0, 240)}`,
+      );
+      return null;
+    }
     const payload = (await response.json()) as { text?: string };
     const text = (payload.text ?? "").trim();
+    if (!text) console.error(`[stt] groq returned an empty transcript (${audio.mime})`);
     return text || null;
-  } catch {
+  } catch (error) {
+    logSttFailure("groq", error instanceof Error ? error.message : String(error));
     return null;
   }
 }
