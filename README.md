@@ -106,6 +106,13 @@ npm test          # vitest — parser, Hindi numbers/transliteration, ledger mat
 npm run typecheck # tsc --noEmit
 npm run lint      # eslint + prettier
 npm run build     # production build (Vercel artifact)
+
+# with the dev server running: replay the whole voice flow over the API
+node scripts/e2e-check.mjs
+
+# regenerate brand artwork (sharp is a dev dependency)
+node scripts/generate-icons.mjs   # public/icons/*
+node scripts/generate-assets.mjs  # public/og.png, favicon.svg, favicon.ico
 ```
 
 ### Optional: real keys
@@ -170,7 +177,8 @@ lib/ai/{stt,intent,tts}.ts    # Sarvam / Groq adapters with fallbacks
 lib/{ledger,storage,seed}.ts  # pure math, Supabase/local storage layer, demo seed
 supabase/schema.sql           # tables + atomic RPC functions (paste into SQL editor)
 tests/                        # vitest: parser, hindi, ledger
-scripts/generate-icons.mjs    # regenerates public/icons (node scripts/generate-icons.mjs)
+scripts/                       # brand.mjs (artwork source), generate-icons,
+                               # generate-assets (og/favicons), e2e-check
 ```
 
 ---

@@ -12,13 +12,6 @@ const nextConfig: NextConfig = {
     // The PWA icons and OG image are plain static files under /public.
     unoptimized: true,
   },
-  // The voice pipeline streams small JSON payloads; keep the serverless function
-  // generous enough for a 15s recording plus the STT round trip.
-  experimental: {
-    serverActions: {
-      bodySizeLimit: "12mb",
-    },
-  },
 };
 
 export default nextConfig;
