@@ -1,0 +1,246 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Dukaan Saathi — Pitch Deck</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    color: #1f2937;
+    font-size: 11.5pt;
+    line-height: 1.5;
+    margin: 0;
+  }
+  .page { page-break-after: always; }
+  .page:last-child { page-break-after: auto; }
+  h1 { font-size: 26pt; color: #1b4332; margin: 0 0 4px; letter-spacing: -0.5px; }
+  h2 { font-size: 16pt; color: #1b4332; margin: 0 0 10px; border-bottom: 2px solid #d97706; padding-bottom: 4px; }
+  h3 { font-size: 12pt; color: #92400e; margin: 14px 0 4px; }
+  p { margin: 6px 0; }
+  ul { margin: 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  .tag { color: #d97706; font-weight: 600; }
+  .sub { font-size: 13pt; color: #4b5563; margin-top: 2px; }
+  .foot { margin-top: 18px; font-size: 9pt; color: #6b7280; }
+  table { width: 100%; border-collapse: collapse; font-size: 10pt; margin-top: 6px; }
+  th, td { border: 1px solid #d1d5db; padding: 5px 7px; text-align: left; vertical-align: top; }
+  th { background: #f3f0ea; color: #1b4332; font-weight: 600; }
+  .kpi { font-weight: 700; color: #1b4332; }
+</style>
+</head>
+<body>
+
+<!-- ============================ PAGE 1 ============================ -->
+<section class="page">
+  <p class="tag">Voice-first udhaar ledger for Indian kirana shops</p>
+  <h1>Dukaan Saathi</h1>
+  <p class="sub">Bol ke likho — speak the entry, the khata writes itself.</p>
+
+  <h2>Problem &amp; solution</h2>
+
+  <h3>The problem</h3>
+  <ul>
+    <li>India has roughly 12 million kirana stores, and udhaar (credit) is still tracked in
+      <i>bahi khata</i> notebooks or, more often, in the shopkeeper's head.</li>
+    <li>During the evening rush three or four customers are at the counter while the owner weighs
+      goods and makes change. He cannot open a notebook or type into an app, so credit amounts are
+      held in memory until the crowd clears — and small entries get forgotten or written under the
+      wrong name.</li>
+    <li>Chasing payment is awkward and manual: the owner remembers who owes what only when he
+      reconciles at night, and asking for payment over a call feels rude. Money owed quietly
+      evaporates — shops routinely lose a few percent of monthly revenue to untracked or uncollected
+      udhaar.</li>
+    <li>Existing accounting apps are form-heavy and English-first; a shopkeeper has to read, tap and
+      type dozens of fields per entry, which is slower than the notebook he already abandoned.</li>
+  </ul>
+
+  <h3>The solution</h3>
+  <ul>
+    <li><span class="tag">Speak in Hinglish, entry is written.</span> Hold one big microphone
+      button and say "Ramesh ke 340 likh do" or "Kavita ne 200 jama kiye". The app parses the
+      customer, amount and direction (udhaar given vs cash received) and writes the ledger entry —
+      under 4 seconds, hands stay free for packing.</li>
+    <li><span class="tag">Mid-sentence self-correction.</span> "Ramesh ke 340… nahi, 430" keeps the
+      corrected number, and a 10-second undo covers any slip.</li>
+    <li><span class="tag">Answers out loud.</span> Ask "Aaj kitna udhaar gaya?" or "Meena ka baki
+      kitna hai?" and the app speaks today's totals or the balance.</li>
+    <li><span class="tag">One-tap WhatsApp reminder</span> from the customer list, phrased politely
+      in Hindi — the shopkeeper never has to draft the message himself.</li>
+    <li><span class="tag">Zero-key by default.</span> Out of the box it runs on the browser's own
+      speech recognition, a deterministic local rules parser and localStorage — main screen appears
+      with no API keys and no database. Add keys later and speech, cloud sync and the LLM parser
+      upgrade in place.</li>
+    <li>Installs as a PWA on the shopkeeper's existing Android phone; works on a ₹6,000 device and
+      a flaky connection (the voice pipeline is server-cached, the ledger is offline-first).</li>
+  </ul>
+
+  <p class="foot">Dukaan Saathi — Problem &amp; solution</p>
+</section>
+
+<!-- ============================ PAGE 2 ============================ -->
+<section class="page">
+  <h2>Addressable market</h2>
+
+  <h3>Bottom-up sizing (estimates)</h3>
+  <table>
+    <tr><th>Layer</th><th>Assumption</th><th>Size</th></tr>
+    <tr>
+      <td>TAM</td>
+      <td>~12 million kirana stores in India × ₹500/month software + collections spend</td>
+      <td class="kpi">≈ ₹7,200 crore / year (~US$860M)</td>
+    </tr>
+    <tr>
+      <td>SAM</td>
+      <td>Smartphone-owning, WhatsApp-active stores in Hindi-speaking and metro markets —
+        ~3 million stores that can install a PWA today</td>
+      <td class="kpi">≈ ₹1,800 crore / year (~US$215M)</td>
+    </tr>
+    <tr>
+      <td>SOM (year 1)</td>
+      <td>One city, two wholesale markets, 10,000 active stores at ₹0 during pilot → ₹199/month
+        from month 7</td>
+      <td class="kpi">≈ ₹2.4 crore ARR</td>
+    </tr>
+  </table>
+
+  <h3>Why now</h3>
+  <ul>
+    <li><b>Digitally ready, not yet digitised:</b> nearly every kirana owner already accepts UPI and
+      runs his customer conversations on WhatsApp, but the ledger itself is still paper. The
+      distribution channel (WhatsApp) and the payment rail (UPI) are already on his phone.</li>
+    <li><b>Voice removes the last barrier:</b> Hindi/Hinglish speech recognition on Indian accents
+      became reliable and cheap only in the last two years (Sarvam, Groq Whisper). A shopkeeper who
+      cannot type English can now operate software at speaking speed.</li>
+    <li><b>Format shift:</b> PWA install needs no Play Store, no 40 MB download, and works on the
+      old phone he already owns.</li>
+  </ul>
+
+  <h3>Customer &amp; wedge</h3>
+  <ul>
+    <li><b>Primary user:</b> the kirana owner (40–55 years old, Hindi-first, one Android phone).</li>
+    <li><b>Payer:</b> the shop itself — freemium, ₹199/month for cloud sync, multi-device and
+      auto-reminders; free forever for a single device.</li>
+    <li><b>Wedge:</b> the udhaar list is the one screen he opens every day; from there the app can
+      grow into stock, GST invoicing and working-capital links — the usual expansion path of
+      Indian merchant SaaS.</li>
+  </ul>
+
+  <p class="foot">Figures are industry estimates from public reports (India kirana retail), not
+  audited research. Dukaan Saathi — Addressable market</p>
+</section>
+
+<!-- ============================ PAGE 3 ============================ -->
+<section class="page">
+  <h2>Third-party dependencies — cost &amp; availability risks</h2>
+  <p>The product's voice pipeline and persistence sit on five external services. Each is optional
+  at runtime: with no keys the app degrades to a fully local demo, which is also the automated
+  default state of the repository.</p>
+
+  <table>
+    <tr>
+      <th>Dependency</th><th>Role</th><th>Cost / availability risk</th><th>Our mitigation</th>
+    </tr>
+    <tr>
+      <td><b>Sarvam AI</b><br />(saaras STT, bulbul TTS)</td>
+      <td>Primary Hinglish speech-to-text and reply voice, India-hosted</td>
+      <td>Free tier is credit-based (about 100 credits), then paid; model versions get retired
+        (v4 → newer) and pricing can change. Rate limits apply.</td>
+      <td>Groq Whisper fallback for STT, browser <code>speechSynthesis</code> for replies; every
+        model and endpoint is an env var, so a retired model is a config change, not a rewrite.</td>
+    </tr>
+    <tr>
+      <td><b>Groq</b><br />(whisper + qwen3.8-27b)</td>
+      <td>Second speech-to-text leg and the LLM intent parser</td>
+      <td>Very low cost but strict requests-per-minute free limits; the model catalog churns —
+        we already saw a model we shipped with disappear (HTTP 404) within weeks.</td>
+      <td>Deterministic local parser (18 unit tests) handles the whole demo vocabulary without any
+        network call; intent model is env-configurable and validated at boot.</td>
+    </tr>
+    <tr>
+      <td><b>Supabase</b><br />(Postgres + RPC)</td>
+      <td>Cloud ledger — balances, transactions, undo, multi-device sync</td>
+      <td>Free-tier projects are paused after prolonged inactivity; schema migrations and pricing
+        tiers change. A paused database would break live writes.</td>
+      <td>Local mode (localStorage) is the default and needs no database at all; <code>schema.sql</code>
+        is a single paste-and-run export so the shop's data can be re-homed in minutes.</td>
+    </tr>
+    <tr>
+      <td><b>Browser Web Speech API</b><br />(SpeechRecognition)</td>
+      <td>Zero-key speech input when no server key exists</td>
+      <td>Free but Chrome-centric (Google servers), inconsistent across browsers, can return empty
+        on flaky networks.</td>
+      <td>Server STT (Sarvam → Groq) runs first whenever a key exists; browser recognition is the
+        last-resort leg, and typing a text entry always works.</td>
+    </tr>
+    <tr>
+      <td><b>WhatsApp</b> (wa.me deep links) + <b>Vercel</b> hosting</td>
+      <td>Payment reminders; app hosting and serverless voice API</td>
+      <td>WhatsApp has no cost via deep link but changes business-messaging policy regularly;
+        Vercel Hobby limits function duration and bandwidth.</td>
+      <td>Reminders are plain user-initiated links (no Cloud API dependency, zero cost, no
+        approval process); payloads are small (audio ≤ 1 MB, JSON replies) so the app stays inside
+        free-tier limits.</td>
+    </tr>
+  </table>
+
+  <p><b>Net risk posture:</b> no single provider can take the app down. Speech, intent and storage
+  each have a local fallback, and the repository runs green with zero environment variables —
+  verified by <code>docker compose up</code> with no <code>.env</code> file.</p>
+
+  <p class="foot">Dukaan Saathi — Third-party dependencies with cost/availability risks</p>
+</section>
+
+<!-- ============================ PAGE 4 ============================ -->
+<section class="page">
+  <h2>Go-to-market plan</h2>
+
+  <h3>Phase 1 — Hyperlocal pilot (months 0–3)</h3>
+  <ul>
+    <li><b>Be where the shops already are:</b> two or three wholesale markets in one city —
+      distributors and their 200–500 retail customers each give a warm, dense introduction.</li>
+    <li><b>10-minute shop-floor demo:</b> install the PWA on the owner's phone during a non-rush
+      hour, enter his real udhaar list with him by voice, and let him speak the first three entries
+      himself. The "it understood my Hindi" moment is the conversion.</li>
+    <li><b>Free forever for the pilot cohort</b> in exchange for weekly feedback and a short
+      video testimonial in their own language.</li>
+    <li><b>Target:</b> 100 paying-intent shops live, ≥5 entries per shop per day, 40%+ day-7
+      retention on the entry screen.</li>
+  </ul>
+
+  <h3>Phase 2 — Market-by-market rollout (months 3–6)</h3>
+  <ul>
+    <li><b>Word of mouth is the channel:</b> kirana owners trust the shop two doors down; a
+      shareable WhatsApp link plus an in-app "show your neighbouring shop" invite turns every user
+      into a rep. The customer who receives the polite Hindi payment reminder also learns the
+      product name — a built-in B2B2C loop.</li>
+    <li><b>Channel partners:</b> kirana associations, wholesale market committees, and the local
+      distributors who already extend credit to these shops (they are the biggest beneficiary of
+      faster collection).</li>
+    <li><b>Low-cost content:</b> 20-second vertical reels in Hindi showing real voice entries and
+      the self-correction "nahi, 430" moment; WhatsApp-forwardable status-sized clips.</li>
+    <li><b>Convert to paid:</b> introduce ₹199/month cloud sync + auto-reminders once a shop has
+      30 days of history — the data he cannot afford to lose becomes the retention hook.</li>
+  </ul>
+
+  <h3>Phase 3 — Second city + revenue (months 6–12)</h3>
+  <ul>
+    <li>Repeat the playbook in a second metro with a local-language onboarding partner; goal is
+      10,000 active stores and ₹2.4 crore ARR run-rate.</li>
+    <li><b>Expansion revenue:</b> daily/weekly udhaar report on WhatsApp (₹99), accountant export
+      (Tally/CSV), and working-capital offers from NBFC partners who get an anonymised
+      repayment-behaviour signal — a second revenue line that costs the shop nothing.</li>
+  </ul>
+
+  <h3>Why it compounds</h3>
+  <p>Every ledger entry makes the local parser smarter about that shop's own customer names, every
+  reminder reinforces the brand with the end customer, and every shop pulled into the cloud plan
+  raises switching cost — retention, distribution and product quality improve from the same action:
+  the shopkeeper speaking an entry out loud.</p>
+
+  <p class="foot">Dukaan Saathi — Go-to-market plan</p>
+</section>
+
+</body>
+</html>

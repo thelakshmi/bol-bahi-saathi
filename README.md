@@ -148,6 +148,19 @@ mutated **only** inside the RPC functions.
 
 ---
 
+## Run with Docker
+
+```sh
+docker compose up --build
+```
+
+Open http://localhost:3000. No `.env` file and no API keys are needed — the container is
+deliberately keyless, so the app boots straight into the main screen in demo mode: local rules
+parser, browser speech synthesis, and a localStorage ledger. Every provider key is optional (see
+`.env.example`); add one later and the matching feature upgrades in place.
+
+`.dockerignore` keeps `.env.local` and `node_modules` out of the image, so nothing local leaks in.
+
 ## Deploy to Vercel
 
 1. Push to GitHub (`github.com/thelakshmi/bol-bahi-saathi`).

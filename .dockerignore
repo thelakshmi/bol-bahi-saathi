@@ -1,0 +1,16 @@
+# Secrets must never enter the image — the container runs keyless on purpose.
+.env
+.env.local
+.env.*.local
+
+# Build/runtime artifacts
+node_modules
+.next
+.git
+.vercel
+
+# Local junk from earlier tooling
+.output
+.tanstack
+.sf
+.wrangler
