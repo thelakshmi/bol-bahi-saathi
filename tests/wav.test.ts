@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { encodeWavPcm16 } from "@/lib/wav";
+import { encodeWavPcm16, wavPeak } from "@/lib/wav";
 
 /** jsdom's Blob predates `.arrayBuffer()`, so fall back to FileReader there. */
 function blobBytes(blob: Blob): Promise<ArrayBuffer> {
@@ -55,5 +55,28 @@ describe("encodeWavPcm16", () => {
     const view = new DataView(await blobBytes(blob));
     expect(view.getInt16(44, true)).toBe(32_767);
     expect(view.getInt16(46, true)).toBe(-32_768);
+  });
+});
+
+describe("wavPeak", () => {
+  it("measures the peak amplitude of a PCM WAV", async () => {
+    const blob = encodeWavPcm16(new Float32Array([0, 0.5, -1, 0.25]), 16_000);
+    expect(wavPeak(new Uint8Array(await blobBytes(blob)))).toBeCloseTo(1, 4);
+
+    const quiet = encodeWavPcm16(new Float32Array([0.01, -0.01, 0]), 16_000);
+    const peak = wavPeak(new Uint8Array(await blobBytes(quiet)));
+    expect(peak).not.toBeNull();
+    expect(peak ?? 1).toBeGreaterThan(0.009);
+    expect(peak ?? 0).toBeLessThan(0.02);
+  });
+
+  it("reports digital silence as zero — the dead-mic case", async () => {
+    const blob = encodeWavPcm16(new Float32Array(800), 16_000);
+    expect(wavPeak(new Uint8Array(await blobBytes(blob)))).toBe(0);
+  });
+
+  it("refuses to judge bytes that are not a measurable WAV", () => {
+    expect(wavPeak(new Uint8Array(64))).toBeNull(); // no RIFF header
+    expect(wavPeak(new Uint8Array(10))).toBeNull(); // truncated
   });
 });

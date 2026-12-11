@@ -19,6 +19,7 @@ import {
 } from "@/lib/parser";
 import { createSeedLedger } from "@/lib/seed";
 import { correctEntry, loadLedger, storageProvider, writeEntry } from "@/lib/storage";
+import { SILENT_WAV_PEAK, wavPeak } from "@/lib/wav";
 import type { Ledger, SttProvider, Transaction, VoiceResponse } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -58,6 +59,22 @@ function baseResponse(overrides: Partial<VoiceResponse>): VoiceResponse {
     timings: { stt: 0, intent: 0, tts: 0, total: 0 },
     ...overrides,
   };
+}
+
+/**
+ * Peak of a measurable 16-bit WAV that is effectively silent, otherwise null.
+ * Catches a dead microphone before we pay for — and wait on — an STT call,
+ * and answers with the truth instead of "amount phir se boliye".
+ */
+function silentWavPeak(audio: { data: string; mime: string }): number | null {
+  if (!audio.mime.toLowerCase().includes("wav")) return null;
+  let peak: number | null = null;
+  try {
+    peak = wavPeak(Buffer.from(audio.data, "base64"));
+  } catch {
+    return null;
+  }
+  return peak !== null && peak < SILENT_WAV_PEAK ? peak : null;
 }
 
 /**
@@ -108,6 +125,20 @@ export async function POST(request: Request) {
       sttNeedsClientRetry = true;
       sttError = "No audio or text was sent.";
     } else {
+      const silentPeak = silentWavPeak(body.audio);
+      if (silentPeak !== null) {
+        console.error(
+          `[stt] silent recording (peak=${silentPeak.toFixed(5)}) — mic captured nothing`,
+        );
+        return NextResponse.json(
+          baseResponse({
+            sttError: "Recording was silent.",
+            reply: "Mic se aawaaz nahi aayi — microphone check karke dobara boliye.",
+            sttNeedsClientRetry: false,
+            timings: { stt: 0, intent: 0, tts: 0, total: Date.now() - started },
+          }),
+        );
+      }
       const sttStarted = Date.now();
       const result = await transcribe(body.audio, ledger.customers);
       sttMs = Date.now() - sttStarted;

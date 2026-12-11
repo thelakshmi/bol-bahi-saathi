@@ -51,6 +51,16 @@ function actionLabel(turn: Turn) {
   }
 }
 
+/** Short, visible reason — hover titles are useless on a phone. */
+function sttLabel(error?: string) {
+  if (!error) return "STT fail";
+  if (error.toLowerCase().includes("silent")) return "Mic khamosh";
+  if (error.includes("No STT key")) return "Key nahi mili";
+  if (error.includes("No audio")) return "Audio nahi aayi";
+  if (error.includes("failed")) return "STT fail";
+  return "Error";
+}
+
 /** The judge-facing card: what we heard, what the brain parsed, how long it took. */
 export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
   const seconds = (turn.latency / 1000).toFixed(1);
@@ -88,12 +98,11 @@ export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
         <span className="badge-pill bg-surface-alt text-ink-soft">
           {turn.intentProvider === "groq" ? "qwen3.8-27b" : "local rules"}
         </span>
-        {turn.sttNeedsClientRetry && (
+        {turn.sttError && (
           <span
-            className="badge-pill badge-danger"
-            title={turn.sttError ?? "speech-to-text failed"}
+            className={`badge-pill ${turn.sttNeedsClientRetry ? "badge-danger" : "badge-accent"}`}
           >
-            STT fail
+            {sttLabel(turn.sttError)}
           </span>
         )}
         <button

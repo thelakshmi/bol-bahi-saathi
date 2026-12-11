@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 
 import { createSeedLedger } from "@/lib/seed";
+import { encodeWavPcm16 } from "@/lib/wav";
 
 /**
  * Route-level tests for the hand-typed write paths (add customer, manual entry,
@@ -11,13 +12,29 @@ import { createSeedLedger } from "@/lib/seed";
 let addCustomer: (request: Request) => Promise<Response>;
 let addEntry: (request: Request) => Promise<Response>;
 let undo: (request: Request) => Promise<Response>;
+let voiceTransaction: (request: Request) => Promise<Response>;
+
+/** jsdom's Blob predates `.arrayBuffer()`, so fall back to FileReader there. */
+function blobBytes(blob: Blob): Promise<ArrayBuffer> {
+  if (typeof blob.arrayBuffer === "function") return blob.arrayBuffer();
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result as ArrayBuffer);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsArrayBuffer(blob);
+  });
+}
 
 beforeAll(async () => {
   process.env.SUPABASE_URL = "";
   process.env.SUPABASE_SERVICE_ROLE_KEY = "";
+  // Keyless on purpose: the silence gate must fire before any STT provider.
+  process.env.SARVAM_API_KEY = "";
+  process.env.GROQ_API_KEY = "";
   ({ POST: addCustomer } = await import("@/app/api/customers/route"));
   ({ POST: addEntry } = await import("@/app/api/entries/route"));
   ({ POST: undo } = await import("@/app/api/undo/route"));
+  ({ POST: voiceTransaction } = await import("@/app/api/voice-transaction/route"));
 });
 
 function post(body: unknown) {
@@ -99,5 +116,47 @@ describe("POST /api/entries", () => {
     expect(
       (await addEntry(post({ customerId: "c-nobody", amount: 10, type: "credit", ledger }))).status,
     ).toBe(404);
+  });
+});
+
+describe("POST /api/voice-transaction", () => {
+  async function wavBase64(samples: Float32Array) {
+    const blob = encodeWavPcm16(samples, 16_000);
+    return Buffer.from(new Uint8Array(await blobBytes(blob))).toString("base64");
+  }
+
+  it("blames a silent microphone instead of asking for the amount again", async () => {
+    const response = await voiceTransaction(
+      post({
+        audio: { data: await wavBase64(new Float32Array(1600)), mime: "audio/wav" },
+        ledger: createSeedLedger(),
+      }),
+    );
+    const data = (await response.json()) as {
+      sttError?: string;
+      reply: string;
+      sttNeedsClientRetry?: boolean;
+    };
+    expect(response.status).toBe(200);
+    expect(data.sttError).toBe("Recording was silent.");
+    expect(data.reply).toContain("aawaaz nahi aayi");
+    // Retrying cannot help when the capture itself was silent.
+    expect(data.sttNeedsClientRetry).toBe(false);
+  });
+
+  it("still hands a recording with sound to STT when no key is set", async () => {
+    const samples = new Float32Array(1600);
+    for (let index = 0; index < samples.length; index += 1) {
+      samples[index] = index % 2 ? 0.5 : -0.5;
+    }
+    const response = await voiceTransaction(
+      post({
+        audio: { data: await wavBase64(samples), mime: "audio/wav" },
+        ledger: createSeedLedger(),
+      }),
+    );
+    const data = (await response.json()) as { sttError?: string; sttNeedsClientRetry?: boolean };
+    expect(data.sttError).toBe("No STT key configured.");
+    expect(data.sttNeedsClientRetry).toBe(true);
   });
 });

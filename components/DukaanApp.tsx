@@ -88,6 +88,7 @@ export default function DukaanApp() {
           ledger: Ledger;
           fallback?: boolean;
           configured?: boolean;
+          error?: string;
         };
         if (cancelled) return;
 
@@ -99,10 +100,18 @@ export default function DukaanApp() {
             : ledgerData.ledger,
         );
 
-        // Keys are present but the schema has not been created yet.
+        // Keys are present but the schema has not been created yet — or the
+        // database cannot be reached at all. Say which, so the fix is obvious.
         if (ledgerData.fallback && ledgerData.configured) {
+          const reason = ledgerData.error ?? "";
+          const offline =
+            /fetch|network|dns|resolve|timeout|timed out|enotfound|etimedout|eai_again|unavailable/i.test(
+              reason,
+            );
           setNotice(
-            "Supabase keys mil gayin, par database taiyar nahi — supabase/schema.sql ko Supabase SQL editor mein paste karke chalayein.",
+            offline
+              ? "Supabase tak nahi pahunch pa raha — internet ya SUPABASE_URL check karein. Tab tak khata browser mein chal raha hai."
+              : "Supabase keys mil gayin, par database taiyar nahi — supabase/schema.sql ko Supabase SQL editor mein paste karke chalayein.",
           );
         }
       } catch {
@@ -120,15 +129,17 @@ export default function DukaanApp() {
     };
   }, []);
 
-  // Browser-local persistence, explicitly demo-scoped (no keys → no database).
+  // Browser-local persistence, explicitly demo-scoped. The copy is kept fresh
+  // even while Supabase is the source of truth, so it doubles as the shadow
+  // that takes over — without losing entries — when the database is unreachable.
   useEffect(() => {
-    if (!ledger || storage !== "local") return;
+    if (!ledger) return;
     try {
       window.localStorage.setItem(LEDGER_KEY, JSON.stringify(ledger));
     } catch {
       // Private mode: the in-memory ledger still works.
     }
-  }, [ledger, storage]);
+  }, [ledger]);
 
   const refresh = useCallback(async () => {
     try {
@@ -307,13 +318,32 @@ export default function DukaanApp() {
       .sort((a, b) => b.balance - a.balance);
   }, [ledger]);
 
+  // Live recording timer — proof the mic is capturing right now, and a stuck
+  // "Sun raha hoon…" would be visible instead of silent.
+  const [elapsed, setElapsed] = useState(0);
+  useEffect(() => {
+    if (status !== "recording") {
+      setElapsed(0);
+      return;
+    }
+    const started = Date.now();
+    setElapsed(0);
+    const timer = window.setInterval(
+      () => setElapsed(Math.round((Date.now() - started) / 1000)),
+      400,
+    );
+    return () => window.clearInterval(timer);
+  }, [status]);
+
   const caption = useMemo(() => {
     if (status === "processing") return "Soch raha hoon…";
-    if (status === "recording") return "Sun raha hoon…";
+    if (status === "recording") {
+      return elapsed > 0 ? `Sun raha hoon… ${elapsed}s` : "Sun raha hoon…";
+    }
     if (!voiceLock) return "Voice lock band";
     if (!pipeline.speechSupported && !caps?.stt.length) return "Mic nahi mila — likh kar bhejein";
     return "Tap to Speak / बोलिए";
-  }, [caps?.stt.length, pipeline.speechSupported, status, voiceLock]);
+  }, [caps?.stt.length, elapsed, pipeline.speechSupported, status, voiceLock]);
 
   const paddingBottom = 224 + (turn ? 150 : 0) + (pendingWrite ? 104 : 0);
 
@@ -349,6 +379,24 @@ export default function DukaanApp() {
             todayCredit={summary.todayCredit}
             todayPayment={summary.todayPayment}
           />
+
+          {/* Mic failures used to vanish — the hook's error state was never rendered. */}
+          {pipeline.error && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-2xl border border-danger/30 bg-danger/10 px-3.5 py-2.5 text-[12.5px] leading-snug text-danger"
+            >
+              <TriangleAlert size={15} className="mt-0.5 shrink-0" />
+              <span className="flex-1">{pipeline.error}</span>
+              <button
+                type="button"
+                onClick={pipeline.clearError}
+                className="text-[11px] font-bold uppercase tracking-wide"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
 
           {notice && (
             <div className="flex items-start gap-2 rounded-2xl border border-accent/30 bg-accent-soft px-3.5 py-2.5 text-[12.5px] leading-snug text-[#92400E]">
@@ -507,7 +555,7 @@ export default function DukaanApp() {
           )}
 
           <ActionBar
-            listening={status === "recording"}
+            listening={pipeline.listening}
             processing={status === "processing"}
             voiceLock={voiceLock}
             soundOn={soundOn}
@@ -516,7 +564,10 @@ export default function DukaanApp() {
             onDraftChange={setDraft}
             onSendDraft={sendDraft}
             onMicToggle={() => {
-              if (status === "recording") pipeline.stop();
+              // Drive the button from the pipeline's real listening state, not
+              // from `status` — a failed turn used to leave status stuck on
+              // "recording" and every later tap became a silent no-op.
+              if (pipeline.listening) pipeline.stop();
               else void pipeline.start();
             }}
             onToggleSound={() => setSoundOn((value) => !value)}

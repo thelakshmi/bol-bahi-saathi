@@ -92,3 +92,61 @@ export async function convertToWav(blob: Blob, sampleRate = 16_000): Promise<Blo
     void context.close().catch(() => undefined);
   }
 }
+
+/** Full-scale peak a recording must reach before we call it "not silent". */
+export const SILENT_WAV_PEAK = 0.002;
+
+/**
+ * Peak amplitude (0..1) of a 16-bit PCM WAV, or `null` when the bytes are not
+ * a WAV we can measure (wrong container, float PCM, truncated header).
+ *
+ * Runs server-side so a dead microphone is reported truthfully — "mic se
+ * aawaaz nahi aayi" — instead of being sent to STT and answered with
+ * "amount phir se boliye".
+ */
+export function wavPeak(bytes: Uint8Array): number | null {
+  if (bytes.length < 44) return null;
+
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const ascii = (offset: number, length: number) => {
+    let text = "";
+    for (let index = 0; index < length; index += 1) {
+      text += String.fromCharCode(bytes[offset + index] ?? 0);
+    }
+    return text;
+  };
+  if (ascii(0, 4) !== "RIFF" || ascii(8, 4) !== "WAVE") return null;
+
+  let offset = 12;
+  let audioFormat = 0;
+  let bitsPerSample = 0;
+  let peak = 0;
+  let sawData = false;
+
+  while (offset + 8 <= bytes.length) {
+    const id = ascii(offset, 4);
+    const size = view.getUint32(offset + 4, true);
+    const body = offset + 8;
+
+    if (id === "fmt " && body + 16 <= bytes.length) {
+      audioFormat = view.getUint16(body, true);
+      bitsPerSample = view.getUint16(body + 14, true);
+    } else if (id === "data") {
+      sawData = true;
+      // Only measure the PCM flavour we ourselves emit; anything else stays
+      // out of the judgement rather than guessing.
+      if (audioFormat !== 1 || bitsPerSample !== 16) return null;
+      const end = Math.min(bytes.length, body + size);
+      for (let index = body; index + 1 < end; index += 2) {
+        const sample = Math.abs(view.getInt16(index, true));
+        if (sample > peak) peak = sample;
+      }
+      break;
+    }
+
+    offset = body + size + (size % 2);
+  }
+
+  if (!sawData) return null;
+  return peak / 32768;
+}

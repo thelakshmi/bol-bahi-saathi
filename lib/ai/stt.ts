@@ -43,6 +43,21 @@ function logSttFailure(provider: string, detail: string) {
   console.error(`[stt] ${provider} failed: ${detail}`);
 }
 
+/**
+ * First-leg cooldown: when Sarvam cannot even be reached (timeout, DNS,
+ * refused) every later request would pay its full timeout again — with the
+ * provider down, a shopkeeper's tenth utterance would be as slow as the first.
+ * Cool down for a minute so repeat turns go straight to Groq; a request-level
+ * 4xx never opens the breaker (that is our payload, not their service).
+ */
+let sarvamUnavailableUntil = 0;
+const SARVAM_COOLDOWN_MS = 60_000;
+
+function openSarvamCooldown(reason: string) {
+  sarvamUnavailableUntil = Date.now() + SARVAM_COOLDOWN_MS;
+  console.error(`[stt] sarvam cooling down ${SARVAM_COOLDOWN_MS / 1000}s — ${reason}`);
+}
+
 async function transcribeWithSarvam(
   audio: AudioPayload,
   customers: Customer[],
@@ -50,6 +65,7 @@ async function transcribeWithSarvam(
 ): Promise<string | null> {
   const key = process.env.SARVAM_API_KEY;
   if (!key) return null;
+  if (Date.now() < sarvamUnavailableUntil) return null;
 
   const form = new FormData();
   form.append("file", toBlob(audio), fileName(audio.mime));
@@ -75,13 +91,16 @@ async function transcribeWithSarvam(
       method: "POST",
       headers: { "api-subscription-key": key },
       body: form,
-      signal: await withTimeout(signal, 20_000),
+      // Kept short: the route must fit Vercel's 30s ceiling even when Sarvam
+      // hangs and Groq has to take over.
+      signal: await withTimeout(signal, 12_000),
     });
     if (!response.ok) {
       logSttFailure(
         "sarvam",
         `HTTP ${response.status} (${audio.mime}): ${(await response.text()).slice(0, 240)}`,
       );
+      if (response.status >= 500) openSarvamCooldown(`HTTP ${response.status}`);
       return null;
     }
     const payload = (await response.json()) as { transcript?: string };
@@ -89,7 +108,9 @@ async function transcribeWithSarvam(
     if (!text) console.error(`[stt] sarvam returned an empty transcript (${audio.mime})`);
     return text || null;
   } catch (error) {
-    logSttFailure("sarvam", error instanceof Error ? error.message : String(error));
+    const detail = error instanceof Error ? error.message : String(error);
+    logSttFailure("sarvam", detail);
+    openSarvamCooldown(detail);
     return null;
   }
 }
@@ -112,7 +133,7 @@ async function transcribeWithGroq(
       method: "POST",
       headers: { Authorization: `Bearer ${key}` },
       body: form,
-      signal: await withTimeout(signal, 20_000),
+      signal: await withTimeout(signal, 8_000),
     });
     if (!response.ok) {
       logSttFailure(

@@ -28,80 +28,127 @@ function supabase(): SupabaseClient | null {
   return client;
 }
 
+/**
+ * Outage guard.
+ *
+ * When Supabase cannot be reached (DNS failure, timeout) or rejects a query,
+ * every request would otherwise pay the full network timeout — and voice
+ * entries would fail to save at all — while the browser is perfectly capable
+ * of running the posted ledger itself. Report `local` for a minute instead:
+ * the routes keep the app usable from `body.ledger`, the client keeps its
+ * shadow copy in `localStorage`, and the database is probed again once the
+ * cooldown expires.
+ */
+let unavailableUntil = 0;
+let lastFailure = "";
+const COOLDOWN_MS = 60_000;
+
+function openCooldown(reason: string) {
+  unavailableUntil = Date.now() + COOLDOWN_MS;
+  lastFailure = reason;
+  console.error(`[storage] supabase cooling down ${COOLDOWN_MS / 1000}s — ${reason}`);
+}
+
+/** Runs a database operation, opening the outage cooldown when it fails. */
+async function withCooldown<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    openCooldown(error instanceof Error ? error.message : String(error));
+    throw error;
+  }
+}
+
 export function storageProvider(): StorageProvider {
-  return isSupabaseConfigured() ? "supabase" : "local";
+  if (!isSupabaseConfigured()) return "local";
+  if (Date.now() < unavailableUntil) return "local";
+  return "supabase";
 }
 
 /** Loads the ledger, seeding Supabase the first time the shop opens the app. */
 export async function loadLedger(): Promise<Ledger> {
+  if (Date.now() < unavailableUntil) {
+    // Fail fast: /api/ledger's catch reports the outage immediately instead of
+    // charging another full network timeout on every page load.
+    throw new Error(`supabase unavailable (${lastFailure})`);
+  }
   const db = supabase();
   if (!db) return createSeedLedger();
 
-  const [customers, transactions] = await Promise.all([
-    db.from("customers").select("*").order("name"),
-    db.from("transactions").select("*").order("created_at", { ascending: false }),
-  ]);
+  return withCooldown(async () => {
+    const [customers, transactions] = await Promise.all([
+      db.from("customers").select("*").order("name"),
+      db.from("transactions").select("*").order("created_at", { ascending: false }),
+    ]);
 
-  if (customers.error) throw new Error(`customers: ${customers.error.message}`);
-  if (transactions.error) throw new Error(`transactions: ${transactions.error.message}`);
+    if (customers.error) throw new Error(`customers: ${customers.error.message}`);
+    if (transactions.error) throw new Error(`transactions: ${transactions.error.message}`);
 
-  const rows = (customers.data ?? []) as CustomerRow[];
-  const ledgerTransactions = (transactions.data ?? []) as TransactionRow[];
+    const rows = (customers.data ?? []) as CustomerRow[];
+    const ledgerTransactions = (transactions.data ?? []) as TransactionRow[];
 
-  if (!rows.length) return seedRemote(db);
+    if (!rows.length) return await seedRemote(db);
 
-  return {
-    customers: rows.map(fromCustomerRow),
-    transactions: ledgerTransactions.map(fromTransactionRow),
-  };
+    return {
+      customers: rows.map(fromCustomerRow),
+      transactions: ledgerTransactions.map(fromTransactionRow),
+    };
+  });
 }
 
 export async function writeEntry(transaction: Transaction): Promise<{ balance: number }> {
   const db = supabase();
   if (!db) throw new Error("Supabase is not configured");
-
-  const { data, error } = await db.rpc("add_transaction", {
-    p_id: transaction.id,
-    p_customer_id: transaction.customerId,
-    p_amount: transaction.amount,
-    p_type: transaction.type,
-    p_note: transaction.note,
-    p_created_at: transaction.createdAt,
+  return withCooldown(async () => {
+    const { data, error } = await db.rpc("add_transaction", {
+      p_id: transaction.id,
+      p_customer_id: transaction.customerId,
+      p_amount: transaction.amount,
+      p_type: transaction.type,
+      p_note: transaction.note,
+      p_created_at: transaction.createdAt,
+    });
+    if (error) throw new Error(`add_transaction: ${error.message}`);
+    return { balance: Number((data as { balance?: number })?.balance ?? 0) };
   });
-  if (error) throw new Error(`add_transaction: ${error.message}`);
-  return { balance: Number((data as { balance?: number })?.balance ?? 0) };
 }
 
 export async function correctEntry(id: string, amount: number): Promise<{ balance: number }> {
   const db = supabase();
   if (!db) throw new Error("Supabase is not configured");
-  const { data, error } = await db.rpc("correct_transaction", { p_id: id, p_amount: amount });
-  if (error) throw new Error(`correct_transaction: ${error.message}`);
-  return { balance: Number((data as { balance?: number })?.balance ?? 0) };
+  return withCooldown(async () => {
+    const { data, error } = await db.rpc("correct_transaction", { p_id: id, p_amount: amount });
+    if (error) throw new Error(`correct_transaction: ${error.message}`);
+    return { balance: Number((data as { balance?: number })?.balance ?? 0) };
+  });
 }
 
 export async function undoEntry(id: string): Promise<{ balance: number }> {
   const db = supabase();
   if (!db) throw new Error("Supabase is not configured");
-  const { data, error } = await db.rpc("undo_transaction", { p_id: id });
-  if (error) throw new Error(`undo_transaction: ${error.message}`);
-  return { balance: Number((data as { balance?: number })?.balance ?? 0) };
+  return withCooldown(async () => {
+    const { data, error } = await db.rpc("undo_transaction", { p_id: id });
+    if (error) throw new Error(`undo_transaction: ${error.message}`);
+    return { balance: Number((data as { balance?: number })?.balance ?? 0) };
+  });
 }
 
 /** Adds a customer the shopkeeper typed in. Balance starts at zero. */
 export async function insertCustomer(customer: Customer): Promise<void> {
   const db = supabase();
   if (!db) throw new Error("Supabase is not configured");
-  const { error } = await db.from("customers").insert({
-    id: customer.id,
-    name: customer.name,
-    name_hi: customer.nameHi,
-    initials: customer.initials,
-    locality: customer.locality,
-    locality_hi: customer.localityHi,
-    phone: customer.phone,
+  return withCooldown(async () => {
+    const { error } = await db.from("customers").insert({
+      id: customer.id,
+      name: customer.name,
+      name_hi: customer.nameHi,
+      initials: customer.initials,
+      locality: customer.locality,
+      locality_hi: customer.localityHi,
+      phone: customer.phone,
+    });
+    if (error) throw new Error(`insert customer: ${error.message}`);
   });
-  if (error) throw new Error(`insert customer: ${error.message}`);
 }
 
 /* -------------------------------------------------------------------------- */

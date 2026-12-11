@@ -8,10 +8,16 @@ import type { Capabilities, Ledger, VoiceResponse } from "@/lib/types";
 /**
  * The whole voice loop: capture → `/api/voice-transaction` → speak the reply.
  *
- * Two capture paths so the app always works:
- *  - server STT (Sarvam / Groq)  → records with `MediaRecorder` and posts audio,
- *  - no STT key at all          → falls back to the browser's SpeechRecognition
- *                                 and posts text instead.
+ * Capture never guesses:
+ *  - boot fetch says the server has STT keys → MediaRecorder → WAV upload,
+ *  - boot fetch says zero-key                → browser SpeechRecognition posts text,
+ *  - boot fetch has not landed yet           → ask `/api/capabilities` ourselves
+ *    (a slow fetch used to send the mic down the wrong path every time).
+ *
+ * When server STT comes back empty the browser recognizer gets one *visible*
+ * second chance ("Ek baar aur boliye") instead of a silent one. Every failure
+ * path ends in a user-visible Hinglish message and `onStatus("idle")`, so a
+ * failed attempt can never leave the mic stuck in "recording".
  */
 
 const MIME_CANDIDATES = [
@@ -20,6 +26,12 @@ const MIME_CANDIDATES = [
   "audio/mp4",
   "audio/ogg;codecs=opus",
 ];
+
+/** Byte deviation from 128 below this means the mic captured silence. */
+const SILENCE_PEAK = 6;
+
+/** Errors that will never produce text — stop listening immediately. */
+const FATAL_RECOGNITION_ERRORS = new Set(["not-allowed", "service-not-allowed", "audio-capture"]);
 
 export type VoiceTurn = VoiceResponse & { latency: number };
 
@@ -43,6 +55,8 @@ type Options = {
   onNotice?: (message: string) => void;
 };
 
+type RecognitionOutcome = { text: string; error: string | null };
+
 function pickMime() {
   if (typeof window === "undefined" || typeof MediaRecorder === "undefined") return undefined;
   return MIME_CANDIDATES.find((mime) => MediaRecorder.isTypeSupported(mime));
@@ -60,6 +74,58 @@ async function toBase64(blob: Blob) {
 function speechRecognitionSupported() {
   if (typeof window === "undefined") return false;
   return Boolean(window.SpeechRecognition ?? window.webkitSpeechRecognition);
+}
+
+/* Cached so a slow boot fetch can never send the mic down the wrong path. */
+let capabilitiesRequest: Promise<Capabilities | null> | null = null;
+
+function loadCapabilities(): Promise<Capabilities | null> {
+  if (!capabilitiesRequest) {
+    capabilitiesRequest = fetch("/api/capabilities")
+      .then(async (response) => (response.ok ? ((await response.json()) as Capabilities) : null))
+      .catch(() => null)
+      .then((value) => {
+        if (!value) capabilitiesRequest = null; // failed → the next tap retries
+        return value;
+      });
+  }
+  return capabilitiesRequest;
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(null), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      () => {
+        clearTimeout(timer);
+        resolve(null);
+      },
+    );
+  });
+}
+
+/** SpeechRecognition error codes → the sentence the shopkeeper actually reads. */
+function recognitionErrorText(code: string | null | undefined) {
+  switch (code) {
+    case "not-allowed":
+    case "service-not-allowed":
+      return "Mic permission chahiye — browser mein microphone allow karein.";
+    case "audio-capture":
+      return "Mic nahi mila — apna microphone/device check karein.";
+    case "network":
+      return "Speech service tak nahi pahuncha — internet check karein, ya likh kar bhejein.";
+    case "no-speech":
+    case "timeout":
+      return "Awaaz samajh nahi aayi — mic ke paas bol kar dobara try karein, ya likh kar bhejein.";
+    case "unsupported":
+      return "Is browser mein speech recognition nahi hai — neeche likh kar bhejein.";
+    default:
+      return "Awaaz samajh nahi aayi — dobara bol kar try karein, ya likh kar bhejein.";
+  }
 }
 
 export function useVoicePipeline(options: Options) {
@@ -86,7 +152,13 @@ export function useVoicePipeline(options: Options) {
   const analyserRef = useRef<AnalyserNode | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const frameRef = useRef<number | null>(null);
+  const levelTimerRef = useRef<number | null>(null);
+  const timeDomainRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
+  const peakRef = useRef(0);
+  const levelSampledRef = useRef(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const recognitionErrorRef = useRef<string | null>(null);
+  const recognitionEndedRef = useRef(false);
   const browserTranscriptRef = useRef("");
   const busyRef = useRef(false);
   const soundRef = useRef(soundOn);
@@ -141,18 +213,25 @@ export function useVoicePipeline(options: Options) {
         if (!response.ok) throw new Error(`voice pipeline ${response.status}`);
         const result = (await response.json()) as VoiceResponse;
 
-        // No STT key (or the provider failed): try the browser's recognizer once.
+        // Server heard nothing (no key, provider down, empty transcript): give
+        // the browser recognizer one *visible* second chance — say it out loud
+        // so the shopkeeper knows to speak again instead of staring at a
+        // spinner that silently times out.
         if (result.sttNeedsClientRetry && !payload.text) {
-          const fallback = await recognizeOnce();
-          if (fallback) {
+          onNotice?.("Ek baar aur boliye — ab main browser se sun raha hoon.");
+          onStatus("recording");
+          const outcome = await recognizeOnce({
+            timeoutMs: 10_000,
+            onPartial: (text) => setLiveTranscript(text),
+          });
+          onStatus("processing");
+          if (outcome.text) {
             busyRef.current = false;
             setProcessing(false);
-            await send({ ...payload, text: fallback, label: "browser" });
+            await send({ ...payload, text: outcome.text, label: "browser" });
             return;
           }
-          onNotice?.(
-            "Mic se kuch samajh nahi aaya — mic ki permission/device check karein, ya neeche likh kar bhejein.",
-          );
+          onNotice?.(recognitionErrorText(outcome.error));
         }
 
         setLiveTranscript(result.transcript);
@@ -165,7 +244,7 @@ export function useVoicePipeline(options: Options) {
             ? `Pipeline error: ${caught.message}`
             : "Voice pipeline failed. Try again.",
         );
-        onNotice?.("Voice pipeline failed — check the dev server.");
+        onNotice?.("Voice pipeline fail — dobara try karein.");
       } finally {
         busyRef.current = false;
         setProcessing(false);
@@ -220,6 +299,11 @@ export function useVoicePipeline(options: Options) {
   const teardown = useCallback(() => {
     if (frameRef.current) cancelAnimationFrame(frameRef.current);
     frameRef.current = null;
+    if (levelTimerRef.current !== null) {
+      window.clearInterval(levelTimerRef.current);
+      levelTimerRef.current = null;
+    }
+    timeDomainRef.current = null;
     analyserRef.current = null;
     streamRef.current?.getTracks().forEach((track) => track.stop());
     streamRef.current = null;
@@ -228,6 +312,49 @@ export function useVoicePipeline(options: Options) {
     setListening(false);
   }, []);
 
+  /**
+   * After `recognition.stop()` Chrome flushes the final result asynchronously —
+   * reading the transcript immediately used to drop the tail of every sentence.
+   */
+  const settleRecognition = useCallback(
+    (session: SpeechRecognitionLike): Promise<RecognitionOutcome> => {
+      return new Promise((resolve) => {
+        const done = () =>
+          resolve({
+            text: browserTranscriptRef.current.trim(),
+            error: recognitionErrorRef.current,
+          });
+
+        if (recognitionEndedRef.current) {
+          done();
+          return;
+        }
+
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          session.onend = null;
+          session.onerror = null;
+          done();
+        };
+
+        session.onend = finish;
+        session.onerror = (event) => {
+          recognitionErrorRef.current = event?.error ?? recognitionErrorRef.current;
+          finish();
+        };
+        try {
+          session.stop();
+        } catch {
+          finish();
+        }
+        window.setTimeout(finish, 1500);
+      });
+    },
+    [],
+  );
+
   const start = useCallback(async () => {
     if (voiceLocked) {
       onNotice?.("Voice lock is on — tap the pill in the header to unlock the mic.");
@@ -235,15 +362,26 @@ export function useVoicePipeline(options: Options) {
     }
     if (busyRef.current || listening) return;
 
-    const serverStt = Boolean(capabilities?.stt.length);
+    // Decide the capture path from facts, never from a fetch that has not
+    // landed: unknown capabilities try the server first (it answers
+    // `sttNeedsClientRetry` when it has no keys, and the retry is visible).
+    const caps = capabilities ?? (await withTimeout(loadCapabilities(), 3000));
+    const serverStt = caps ? caps.stt.length > 0 : true;
+
     if (!serverStt && !speechRecognitionSupported()) {
       setError("Is browser mein speech recognition nahi hai — neeche sample chip tap karein.");
+      onStatus("idle");
       return;
     }
 
     try {
       setError(null);
       setLiveTranscript("");
+      peakRef.current = 0;
+      levelSampledRef.current = false;
+      recognitionErrorRef.current = null;
+      recognitionEndedRef.current = false;
+
       // noiseSuppression stays off on purpose: the "market noise" test must reach the model.
       const stream = await navigator.mediaDevices.getUserMedia({
         audio: { noiseSuppression: false, echoCancellation: true, autoGainControl: true },
@@ -253,12 +391,36 @@ export function useVoicePipeline(options: Options) {
       const AudioCtx = window.AudioContext ?? window.webkitAudioContext;
       const context = new AudioCtx();
       audioContextRef.current = context;
+      // A suspended context draws a flat waveform, which reads as "mic is dead".
+      if (context.state === "suspended") await context.resume().catch(() => undefined);
+
       const source = context.createMediaStreamSource(stream);
       const analyser = context.createAnalyser();
       analyser.fftSize = 512;
       analyser.smoothingTimeConstant = 0.75;
       source.connect(analyser);
       analyserRef.current = analyser;
+
+      // Peak level on a timer, not only on rAF: requestAnimationFrame freezes in
+      // a background tab, and the silence gate must never fire just because the
+      // user switched apps mid-recording.
+      timeDomainRef.current = new Uint8Array(analyser.fftSize);
+      const sampleLevel = () => {
+        const target = analyserRef.current;
+        const buffer = timeDomainRef.current;
+        if (!target || !buffer) return;
+        target.getByteTimeDomainData(buffer);
+        let peak = 0;
+        for (let index = 0; index < buffer.length; index += 1) {
+          const deviation = Math.abs((buffer[index] ?? 128) - 128);
+          if (deviation > peak) peak = deviation;
+        }
+        if (peak > peakRef.current) peakRef.current = peak;
+        levelSampledRef.current = true;
+      };
+      sampleLevel();
+      levelTimerRef.current = window.setInterval(sampleLevel, 200);
+
       drawWave();
 
       if (serverStt) {
@@ -275,17 +437,37 @@ export function useVoicePipeline(options: Options) {
           if (blob.size < 900) {
             setError("Bohot chhota recording — thoda der tak dabaye rakhein.");
             teardown();
+            onStatus("idle");
+            return;
+          }
+          // A silent capture can never be transcribed — say so instead of
+          // burning an API call and replying "amount phir se boliye".
+          if (levelSampledRef.current && peakRef.current < SILENCE_PEAK) {
+            setError(
+              "Awaaz record nahi hui — mic device ya permission check karein, phir se boliye.",
+            );
+            teardown();
+            onStatus("idle");
             return;
           }
           void (async () => {
-            // Sarvam only accepts wav/mp3, so hand it a WAV and keep the raw
-            // webm as the Groq fallback if the browser cannot decode it.
-            const wav = await convertToWav(blob);
-            const audio = wav
-              ? { data: await toBase64(wav), mime: "audio/wav" }
-              : { data: await toBase64(blob), mime: blob.type || "audio/webm" };
-            await send({ audio });
-          })().finally(teardown);
+            try {
+              // Sarvam only accepts wav/mp3, so hand it a WAV and keep the raw
+              // webm as the Groq fallback if the browser cannot decode it.
+              const wav = await convertToWav(blob);
+              const audio = wav
+                ? { data: await toBase64(wav), mime: "audio/wav" }
+                : { data: await toBase64(blob), mime: blob.type || "audio/webm" };
+              // Release the mic before the network round trip — and before any
+              // browser-recognition retry, which needs the microphone itself.
+              teardown();
+              await send({ audio });
+            } catch {
+              teardown();
+              setError("Recording bhejne mein dikkat — dobara try karein.");
+              onStatus("idle");
+            }
+          })();
         };
         recorder.start();
         recorderRef.current = recorder;
@@ -307,6 +489,26 @@ export function useVoicePipeline(options: Options) {
               setLiveTranscript(text);
             }
           };
+          session.onerror = (event) => {
+            const code = event?.error ?? null;
+            recognitionErrorRef.current = code;
+            // A dead mic will never produce text — stop immediately instead of
+            // leaving the UI on "Sun raha hoon…" with no way out.
+            if (code && FATAL_RECOGNITION_ERRORS.has(code)) {
+              recognitionRef.current = null;
+              try {
+                session.abort?.();
+              } catch {
+                // already gone
+              }
+              teardown();
+              setError(recognitionErrorText(code));
+              onStatus("idle");
+            }
+          };
+          session.onend = () => {
+            recognitionEndedRef.current = true;
+          };
           recognitionRef.current = session;
           session.start();
         }
@@ -319,8 +521,11 @@ export function useVoicePipeline(options: Options) {
       setError(
         caught instanceof Error && caught.name === "NotAllowedError"
           ? "Mic permission chahiye — browser mein microphone allow karein."
-          : "Mic start nahi hua.",
+          : caught instanceof Error && caught.name === "NotFoundError"
+            ? "Koi microphone nahi mila — device check karein."
+            : "Mic start nahi hua — dobara try karein.",
       );
+      onStatus("idle");
     }
   }, [capabilities, drawWave, listening, onNotice, onStatus, send, teardown, voiceLocked]);
 
@@ -329,29 +534,41 @@ export function useVoicePipeline(options: Options) {
     setListening(false);
 
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
-      // teardown runs from recorder.onstop once the blob is ready
+      // teardown + onStatus("idle") run from recorder.onstop once the blob is ready
       recorderRef.current.stop();
       return;
     }
 
     const recognition = recognitionRef.current;
     if (recognition) {
-      recognition.stop();
-      recognition.onend = null;
       recognitionRef.current = null;
-      const text = browserTranscriptRef.current.trim();
-      teardown();
-      if (text) {
-        setProcessing(true);
-        void send({ text }).finally(() => setProcessing(false));
-      } else {
-        setError("Awaaz nahi mili — dobara dabake boliye.");
-      }
+      setProcessing(true);
+      onStatus("processing");
+      void (async () => {
+        const outcome = await settleRecognition(recognition);
+        teardown();
+        if (outcome.text) {
+          await send({ text: outcome.text });
+          return;
+        }
+        setProcessing(false);
+        onStatus("idle");
+        if (outcome.error) {
+          setError(recognitionErrorText(outcome.error));
+        } else if (levelSampledRef.current && peakRef.current < SILENCE_PEAK) {
+          setError(
+            "Awaaz record nahi hui — mic device ya permission check karein, phir se boliye.",
+          );
+        } else {
+          setError(recognitionErrorText(null));
+        }
+      })();
       return;
     }
 
     teardown();
-  }, [listening, send, teardown]);
+    onStatus("idle");
+  }, [listening, onStatus, send, settleRecognition, teardown]);
 
   /* ---------------------------------------------------------------------- */
   /* Direct text / sample chips                                              */
@@ -367,9 +584,12 @@ export function useVoicePipeline(options: Options) {
     [send],
   );
 
+  const clearError = useCallback(() => setError(null), []);
+
   useEffect(() => {
     return () => {
       if (frameRef.current) cancelAnimationFrame(frameRef.current);
+      if (levelTimerRef.current !== null) window.clearInterval(levelTimerRef.current);
       recognitionRef.current?.abort?.();
       streamRef.current?.getTracks().forEach((track) => track.stop());
     };
@@ -380,6 +600,7 @@ export function useVoicePipeline(options: Options) {
     processing,
     liveTranscript,
     error,
+    clearError,
     canvasRef,
     start,
     stop,
@@ -390,24 +611,33 @@ export function useVoicePipeline(options: Options) {
   };
 }
 
-/** One-shot browser recognition, used when no server STT key is configured. */
-function recognizeOnce(timeoutMs = 8000) {
-  return new Promise<string | null>((resolve) => {
+/** One-shot browser recognition for the visible "Ek baar aur boliye" retry. */
+function recognizeOnce(
+  options: { timeoutMs?: number; onPartial?: (text: string) => void } = {},
+): Promise<RecognitionOutcome> {
+  const { timeoutMs = 10_000, onPartial } = options;
+  return new Promise((resolve) => {
     const Recognition =
       typeof window === "undefined"
         ? undefined
         : (window.SpeechRecognition ?? window.webkitSpeechRecognition);
     if (!Recognition) {
-      resolve(null);
+      resolve({ text: "", error: "unsupported" });
       return;
     }
     const session = new Recognition();
     let transcript = "";
+    let error: string | null = null;
     let settled = false;
     const finish = () => {
       if (settled) return;
       settled = true;
-      resolve(transcript.trim() || null);
+      try {
+        session.abort?.();
+      } catch {
+        // already stopped
+      }
+      resolve({ text: transcript.trim(), error });
     };
     session.lang = "hi-IN";
     session.interimResults = true;
@@ -417,13 +647,17 @@ function recognizeOnce(timeoutMs = 8000) {
         .map((item) => item[0]?.transcript ?? "")
         .join(" ")
         .trim();
+      if (transcript) onPartial?.(transcript);
       if (event.results[event.results.length - 1]?.isFinal) finish();
     };
-    session.onerror = finish;
+    session.onerror = (event) => {
+      error = event?.error ?? "error";
+      finish();
+    };
     session.onend = finish;
     try {
       session.start();
-      setTimeout(finish, timeoutMs);
+      window.setTimeout(finish, timeoutMs);
     } catch {
       finish();
     }
@@ -461,7 +695,7 @@ interface SpeechRecognitionLike {
   interimResults: boolean;
   continuous: boolean;
   onresult: ((event: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
   onend: (() => void) | null;
   start: () => void;
   stop: () => void;
