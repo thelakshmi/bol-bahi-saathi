@@ -36,8 +36,38 @@ create table if not exists transactions (
 create index if not exists transactions_customer_idx on transactions (customer_id);
 create index if not exists transactions_created_idx on transactions (created_at desc);
 
+-- Shelf and bill book. Prices are rupees, GST is charged on top of them;
+-- stock is numeric because loose goods are sold in half-kilo steps.
+create table if not exists items (
+  id         text primary key,            -- app-managed id, e.g. 'i-maggi'
+  name       text not null,
+  unit       text not null default 'pc',  -- kg | g | l | ml | pc | pkt | dozen
+  price      numeric(10,2) not null check (price >= 0),
+  stock      numeric(10,2) not null default 0,
+  gst_rate   integer not null default 0 check (gst_rate in (0, 5, 12, 18)),
+  updated_at timestamptz not null default now()
+);
+
+create table if not exists bills (
+  id             text primary key,
+  number         integer not null unique,  -- printed as INV-0007
+  customer_id    text references customers (id) on delete set null,
+  customer_name  text not null default '',
+  lines          jsonb not null,           -- [{itemId, name, qty, rate, gstRate}]
+  subtotal       numeric(10,2) not null,
+  gst            numeric(10,2) not null,
+  total          numeric(10,2) not null,
+  mode           text not null check (mode in ('cash', 'upi', 'udhaar')),
+  transaction_id text references transactions (id) on delete set null,
+  created_at     timestamptz not null default now()
+);
+
+create index if not exists bills_created_idx on bills (created_at desc);
+
 alter table customers enable row level security;
 alter table transactions enable row level security;
+alter table items enable row level security;
+alter table bills enable row level security;
 -- No policies on purpose: the service-role key bypasses RLS, the anon key cannot
 -- read anything. Add SELECT policies here if you later want a public read path.
 
@@ -45,7 +75,7 @@ alter table transactions enable row level security;
 -- these the service-role key gets "permission denied for table customers".
 -- RLS above stays on, so the anon key still sees nothing without a policy.
 grant usage on schema public to anon, authenticated, service_role;
-grant select, insert, update, delete on customers, transactions to service_role;
+grant select, insert, update, delete on customers, transactions, items, bills to service_role;
 
 -- ---------------------------------------------------------------------------
 -- Atomic ledger writes — balance + row move together
@@ -164,4 +194,93 @@ as $$
        group by customer_id
     ) t
    where t.customer_id = c.id;
+$$;
+
+-- ---------------------------------------------------------------------------
+-- Atomic billing — bill + stock counters + the udhaar khata row move together
+-- ---------------------------------------------------------------------------
+
+create or replace function apply_bill(
+  p_id text,
+  p_number integer,
+  p_customer_id text,
+  p_customer_name text,
+  p_lines jsonb,
+  p_subtotal numeric,
+  p_gst numeric,
+  p_total numeric,
+  p_mode text,
+  p_created_at timestamptz default now(),
+  p_note text default '',
+  p_transaction_id text default null,
+  p_stock jsonb default '[]'::jsonb
+) returns json
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_stock jsonb;
+  v_balance integer;
+begin
+  if p_mode not in ('cash', 'upi', 'udhaar') then
+    raise exception 'mode must be cash, upi or udhaar';
+  end if;
+  if p_lines is null or jsonb_array_length(p_lines) = 0 then
+    raise exception 'bill has no lines';
+  end if;
+  if p_total is null or p_total <= 0 then
+    raise exception 'total must be a positive amount';
+  end if;
+  if p_mode = 'udhaar' and (p_customer_id is null or p_transaction_id is null) then
+    raise exception 'udhaar bills need a customer and a transaction id';
+  end if;
+
+  insert into bills (id, number, customer_id, customer_name, lines, subtotal, gst, total,
+                     mode, transaction_id, created_at)
+  values (p_id, p_number, p_customer_id, coalesce(p_customer_name, ''), p_lines,
+          coalesce(p_subtotal, 0), coalesce(p_gst, 0), p_total, p_mode,
+          p_transaction_id, coalesce(p_created_at, now()))
+  on conflict (id) do nothing;
+
+  if not found then
+    -- A retry of an already-applied bill: report state, change nothing.
+    select balance into v_balance from customers where id = p_customer_id;
+    return json_build_object('balance', v_balance, 'applied', false);
+  end if;
+
+  -- Stock counters move with the bill. They may go negative on purpose: the
+  -- shop sold more than the last count, and reality wins over the counter.
+  for v_stock in select value from jsonb_array_elements(coalesce(p_stock, '[]'::jsonb)) loop
+    update items
+       set stock = round(stock - (v_stock->>'qty')::numeric, 2),
+           updated_at = now()
+     where id = (v_stock->>'itemId')::text;
+  end loop;
+
+  if p_mode = 'udhaar' then
+    insert into transactions (id, customer_id, amount, type, note, created_at)
+    values (p_transaction_id, p_customer_id, round(p_total)::integer, 'credit',
+            coalesce(p_note, ''), coalesce(p_created_at, now()))
+    on conflict (id) do nothing;
+
+    if found then
+      update customers
+         set balance = balance + round(p_total)::integer
+       where id = p_customer_id
+      returning balance into v_balance;
+    end if;
+
+    if v_balance is null then
+      select balance into v_balance from customers where id = p_customer_id;
+      if v_balance is null then
+        raise exception 'unknown customer %', p_customer_id;
+      end if;
+    end if;
+
+    return json_build_object('balance', v_balance, 'applied', true);
+  end if;
+
+  return json_build_object('balance', null, 'applied', true);
+end;
 $$;

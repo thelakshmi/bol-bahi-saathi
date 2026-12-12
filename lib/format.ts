@@ -4,6 +4,9 @@ import { DEFAULT_LANG, LOCALE, t, type Lang } from "@/lib/i18n";
 
 export const IST = "Asia/Kolkata";
 
+/** The shop this prototype is built for — printed on receipts and replies. */
+export const SHOP_NAME = "Raju Kirana Store";
+
 export function formatRupees(amount: number) {
   return `₹${Math.abs(Math.round(amount)).toLocaleString("en-IN")}`;
 }

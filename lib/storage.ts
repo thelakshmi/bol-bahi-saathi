@@ -1,8 +1,16 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import { supabaseKey } from "@/lib/env";
-import { createSeedLedger } from "@/lib/seed";
-import type { Customer, Ledger, StorageProvider, Transaction } from "@/lib/types";
+import { createSeedLedger, SEED_ITEMS } from "@/lib/seed";
+import type {
+  Bill,
+  BillLine,
+  Customer,
+  Item,
+  Ledger,
+  StorageProvider,
+  Transaction,
+} from "@/lib/types";
 
 /**
  * Persistence layer.
@@ -152,6 +160,102 @@ export async function insertCustomer(customer: Customer): Promise<void> {
 }
 
 /* -------------------------------------------------------------------------- */
+/* Billing: items, bills, stock                                                */
+/* -------------------------------------------------------------------------- */
+
+/** Loads the shelf and the bill book; seeds the demo items on first run. */
+export async function loadBilling(): Promise<{ items: Item[]; bills: Bill[] }> {
+  if (Date.now() < unavailableUntil) {
+    throw new Error(`supabase unavailable (${lastFailure})`);
+  }
+  const db = supabase();
+  if (!db) throw new Error("Supabase is not configured");
+
+  return withCooldown(async () => {
+    const [items, bills] = await Promise.all([
+      db.from("items").select("*").order("name"),
+      db.from("bills").select("*").order("number", { ascending: false }),
+    ]);
+    if (items.error) throw new Error(`items: ${items.error.message}`);
+    if (bills.error) throw new Error(`bills: ${bills.error.message}`);
+
+    const itemRows = (items.data ?? []) as ItemRow[];
+    const billRows = (bills.data ?? []) as BillRow[];
+
+    if (!itemRows.length) {
+      const { error } = await db
+        .from("items")
+        .upsert(SEED_ITEMS.map(toItemRow), { onConflict: "id" });
+      if (error) throw new Error(`seed items: ${error.message}`);
+      return { items: SEED_ITEMS.map((item) => ({ ...item })), bills: [] };
+    }
+
+    return { items: itemRows.map(fromItemRow), bills: billRows.map(fromBillRow) };
+  });
+}
+
+/** Saves an item the shopkeeper added or edited. */
+export async function upsertItem(item: Item): Promise<void> {
+  const db = supabase();
+  if (!db) throw new Error("Supabase is not configured");
+  return withCooldown(async () => {
+    const { error } = await db.from("items").upsert(toItemRow(item), { onConflict: "id" });
+    if (error) throw new Error(`upsert item: ${error.message}`);
+  });
+}
+
+/** Next bill number straight from the book, so two devices cannot collide. */
+export async function nextBillNumberRemote(): Promise<number> {
+  const db = supabase();
+  if (!db) throw new Error("Supabase is not configured");
+  return withCooldown(async () => {
+    const { data, error } = await db
+      .from("bills")
+      .select("number")
+      .order("number", { ascending: false })
+      .limit(1);
+    if (error) throw new Error(`bills: ${error.message}`);
+    const top = data?.[0]?.number;
+    return (top ? Number(top) : 0) + 1;
+  });
+}
+
+/**
+ * Writes the bill, its stock deltas and — for udhaar bills — the khata row in
+ * one `apply_bill` call, so a half-saved bill cannot exist. Stock arrives as
+ * deltas (`{itemId, qty}` to subtract) so a stale client cannot clobber the
+ * shelf's current counters.
+ */
+export async function writeBill(
+  bill: Bill,
+  stock: { itemId: string; qty: number }[],
+  note: string,
+): Promise<{ balance: number | null }> {
+  const db = supabase();
+  if (!db) throw new Error("Supabase is not configured");
+  return withCooldown(async () => {
+    const { data, error } = await db.rpc("apply_bill", {
+      p_id: bill.id,
+      p_number: bill.number,
+      p_customer_id: bill.customerId,
+      p_customer_name: bill.customerName,
+      p_lines: bill.lines,
+      p_subtotal: bill.subtotal,
+      p_gst: bill.gst,
+      p_total: bill.total,
+      p_mode: bill.mode,
+      p_created_at: bill.createdAt,
+      p_note: note,
+      p_transaction_id: bill.mode === "udhaar" ? (bill.transactionId ?? null) : null,
+      p_stock: stock.map((entry) => ({ itemId: entry.itemId, qty: entry.qty })),
+    });
+    if (error) throw new Error(`apply_bill: ${error.message}`);
+    const balance = (data as { balance?: number } | null)?.balance;
+    return { balance: balance == null ? null : Number(balance) };
+  });
+}
+
+/* -------------------------------------------------------------------------- */
 /* Row mapping                                                                 */
 /* -------------------------------------------------------------------------- */
 
@@ -194,6 +298,70 @@ function fromTransactionRow(row: TransactionRow): Transaction {
     type: row.type,
     note: row.note,
     createdAt: row.created_at,
+  };
+}
+
+type ItemRow = {
+  id: string;
+  name: string;
+  unit: Item["unit"];
+  price: number;
+  stock: number;
+  gst_rate: number;
+  updated_at: string;
+};
+
+type BillRow = {
+  id: string;
+  number: number;
+  customer_id: string | null;
+  customer_name: string;
+  lines: BillLine[];
+  subtotal: number;
+  gst: number;
+  total: number;
+  mode: Bill["mode"];
+  transaction_id: string | null;
+  created_at: string;
+};
+
+function toItemRow(item: Item) {
+  return {
+    id: item.id,
+    name: item.name,
+    unit: item.unit,
+    price: item.price,
+    stock: item.stock,
+    gst_rate: item.gstRate,
+    updated_at: item.updatedAt,
+  };
+}
+
+function fromItemRow(row: ItemRow): Item {
+  return {
+    id: row.id,
+    name: row.name,
+    unit: row.unit,
+    price: Number(row.price),
+    stock: Number(row.stock),
+    gstRate: row.gst_rate as Item["gstRate"],
+    updatedAt: row.updated_at,
+  };
+}
+
+function fromBillRow(row: BillRow): Bill {
+  return {
+    id: row.id,
+    number: Number(row.number),
+    customerId: row.customer_id,
+    customerName: row.customer_name,
+    lines: (row.lines ?? []) as BillLine[],
+    subtotal: Number(row.subtotal),
+    gst: Number(row.gst),
+    total: Number(row.total),
+    mode: row.mode,
+    createdAt: row.created_at,
+    transactionId: row.transaction_id,
   };
 }
 

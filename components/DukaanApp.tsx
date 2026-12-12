@@ -5,18 +5,24 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import ActionBar from "@/components/ActionBar";
 import AddSheet from "@/components/AddSheet";
+import BillSheet from "@/components/BillSheet";
 import ConfirmSheet from "@/components/ConfirmSheet";
+import ItemsSheet from "@/components/ItemsSheet";
 import KhataCard from "@/components/KhataCard";
+import QuickActions from "@/components/QuickActions";
 import StoreHeader from "@/components/StoreHeader";
 import SummaryCard from "@/components/SummaryCard";
 import TranscriptCard from "@/components/TranscriptCard";
 import { useLang } from "@/components/LanguageProvider";
+import { useBilling, type BillDraft } from "@/hooks/useBilling";
 import { useVoicePipeline, type PendingClarification } from "@/hooks/useVoicePipeline";
+import { decrementStock, nextBillNumber, stockDeltas } from "@/lib/billing";
 import { dateTimeLabel, formatRupees } from "@/lib/format";
 import { SAMPLE_PHRASES, type StringKey } from "@/lib/i18n";
 import { balanceForCustomer, summaryFor, todayTransactions } from "@/lib/ledger";
 import { createSeedLedger } from "@/lib/seed";
 import type {
+  Bill,
   Capabilities,
   Customer,
   Ledger,
@@ -58,9 +64,12 @@ export default function DukaanApp() {
   const [status, setStatus] = useState<"idle" | "recording" | "processing">("idle");
   const [draft, setDraft] = useState("");
   const [addSheetOpen, setAddSheetOpen] = useState(false);
+  const [billSheetOpen, setBillSheetOpen] = useState(false);
+  const [itemsSheetOpen, setItemsSheetOpen] = useState(false);
 
   const ledgerRef = useRef<Ledger | null>(null);
   const pendingRef = useRef<PendingClarification | null>(null);
+  const billing = useBilling();
 
   useEffect(() => {
     ledgerRef.current = ledger;
@@ -289,6 +298,40 @@ export default function DukaanApp() {
     [storage, t],
   );
 
+  /* ---------------------------------------------------------------------- */
+  /* Billing: bills write through the API, then land in state + shadow       */
+  /* ---------------------------------------------------------------------- */
+
+  const createBill = useCallback(
+    async (billDraft: BillDraft): Promise<Bill> => {
+      const response = await fetch("/api/billing/bill", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          bill: { number: nextBillNumber(billing.bills), ...billDraft },
+          // Deltas, not absolutes: the server subtracts from whatever stock
+          // the shelf holds right now, so a stale tab cannot clobber it.
+          stock: stockDeltas(billDraft.lines),
+          ledger: storage === "local" ? ledgerRef.current : undefined,
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        ok: boolean;
+        bill?: Bill;
+        ledger?: Ledger;
+        error?: string;
+      };
+      if (!data.ok || !data.bill) {
+        throw new Error(t((data.error ?? "bill.errSave") as StringKey));
+      }
+      billing.commitBill(data.bill, decrementStock(billing.items, billDraft.lines));
+      // Udhaar bills change a khata balance; cash and UPI ones never touch it.
+      if (data.ledger) setLedger(data.ledger);
+      return data.bill;
+    },
+    [billing, storage, t],
+  );
+
   const sendDraft = useCallback(() => {
     const text = draft.trim();
     if (!text) return;
@@ -372,6 +415,12 @@ export default function DukaanApp() {
             outstanding={summary.outstanding}
             todayCredit={summary.todayCredit}
             todayPayment={summary.todayPayment}
+          />
+
+          {/* Billing doors: the bill builder and the shelf, one tap each. */}
+          <QuickActions
+            onNewBill={() => setBillSheetOpen(true)}
+            onItems={() => setItemsSheetOpen(true)}
           />
 
           {/* Mic failures used to vanish — the hook's error state was never rendered. */}
@@ -582,6 +631,22 @@ export default function DukaanApp() {
         onClose={() => setAddSheetOpen(false)}
         onAddCustomer={addCustomer}
         onAddEntry={addEntry}
+      />
+
+      <ItemsSheet
+        open={itemsSheetOpen}
+        items={billing.items}
+        onClose={() => setItemsSheetOpen(false)}
+        onSave={billing.saveItem}
+      />
+
+      <BillSheet
+        open={billSheetOpen}
+        items={billing.items}
+        bills={billing.bills}
+        customers={ledger.customers}
+        onClose={() => setBillSheetOpen(false)}
+        onCreateBill={createBill}
       />
     </div>
   );

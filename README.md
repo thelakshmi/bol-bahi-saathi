@@ -24,7 +24,10 @@ cream canvas `#FAF8F5`, forest green `#1B4332`, terracotta `#D97706`.
 | **Transcript card** | Live transcript, parsed-action badge (`Self-Corrected → ₹430`), round-trip latency, one-tap replay |
 | **Action bar** | A **type-in box** (same pipeline as speech), giant push-to-talk mic with a live waveform while recording, and one scrollable row of short sample phrases |
 | **Add button** | A **+ Add** sheet for a new customer (name, mohalla, phone) or a hand-typed **udhaar/jama entry** — no voice needed |
-| **Undo** | Every write — spoken or typed — has a **10-second undo** with a draining countdown |
+| **Quick actions** | Two chips under the summary card — **🧾 New Bill** and **📦 Items & Stock** — each opening a full-screen sheet; the mic stays the hero |
+| **New Bill sheet** | Tap items off the shelf, nudge quantities and rates, see **CGST + SGST** split live, then save as **cash / UPI / udhaar**. Udhaar bills write the khata row automatically. The receipt doubles as the success view with one-tap **WhatsApp send** (`wa.me` with the full bill text) and a **History** tab of past bills (`INV-0007` numbering) |
+| **Items & Stock sheet** | Add or correct shelf items — name, unit (kg/l/pc/pkt…), price, stock and GST slab (0/5/12/18%) — with low-stock warnings and a seeded ten-item kirana shelf |
+| **Undo** | Every write — spoken or typed — has a **10-second undo** with a draining countdown (bills are final by design, like a printed slip) |
 
 ### The conversation it handles
 
@@ -144,8 +147,11 @@ the transcript card shows it per turn (`Brain · local rules` vs `Brain · qwen3
    seeds again if the tables are ever empty.
 
 Tables: `customers` (name, Devanagari name, locality, phone) and `transactions`
-(`credit` = udhaar given, `payment` = cash received). Balances are stored on `customers.balance` and
-mutated **only** inside the RPC functions.
+(`credit` = udhaar given, `payment` = cash received), plus the billing pair — `items` (unit, price,
+stock, GST slab) and `bills` (line items as JSON, subtotal/GST/total, `INV-0007` number, mode).
+Balances are stored on `customers.balance` and mutated **only** inside the RPC functions: the
+`apply_bill` function writes the bill, the stock counters and — for udhaar bills — the khata row
+in one atomic call.
 
 ---
 
@@ -185,15 +191,18 @@ app/
   api/voice-transaction/      # Step A → B → C → D pipeline
   api/ledger · api/undo · api/capabilities
   api/customers · api/entries # hand-typed customer + manual udhaar/jama rows
+  api/billing · api/billing/{item,bill} # shelf + GST bills (server recomputes totals)
 components/                   # StoreHeader, SummaryCard, KhataCard, TranscriptCard,
-                               # ActionBar, AddSheet, ConfirmSheet, DukaanApp, SwRegister
+                               # ActionBar, AddSheet, BillSheet, ItemsSheet, QuickActions,
+                               # ConfirmSheet, DukaanApp, SwRegister
 hooks/useVoicePipeline.ts     # MediaRecorder + SpeechRecognition capture, API round trip, TTS
+hooks/useBilling.ts           # items + bill book state, localStorage shadow
 lib/parser.ts                 # the zero-key brain (disambiguation, correction, clarification)
 lib/hindi.ts                  # Devanagari transliteration + spoken-number parsing
 lib/ai/{stt,intent,tts}.ts    # Sarvam / Groq adapters with fallbacks
-lib/{ledger,storage,seed}.ts  # pure math, Supabase/local storage layer, demo seed
+lib/{ledger,storage,seed,billing}.ts # pure math, Supabase/local storage layer, demo seed, GST bill math
 supabase/schema.sql           # tables + atomic RPC functions (paste into SQL editor)
-tests/                        # vitest: parser, hindi, ledger
+tests/                        # vitest: parser, hindi, ledger, billing, routes, auth
 scripts/                       # brand.mjs (artwork source), generate-icons,
                                # generate-assets (og/favicons), e2e-check
 ```
@@ -207,7 +216,8 @@ scripts/                       # brand.mjs (artwork source), generate-icons,
 - Without Supabase, state lives in `localStorage` under `dukaan-saathi-ledger-v1` — **demo-scoped, not
   production financial storage**. Refresh persists; a private window keeps it in memory. Accounts
   are browser-local too (`dukaan-saathi-accounts-v1`, SHA-256-hashed) — with Supabase keys the
-  login switches to server-mediated Supabase Auth.
+  login switches to server-mediated Supabase Auth. The shelf and bill book mirror the same way under
+  `dukaan-saathi-billing-v1`, seeded with ten kirana items across the GST slabs.
 - Speech recognition/synthesis is browser- and provider-dependent; there is no noise cancellation,
   no latency guarantee and no speaker verification in this prototype.
 - Nothing is written to the khata without a parsed amount and an identified customer: uncertainty

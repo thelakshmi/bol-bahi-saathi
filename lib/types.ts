@@ -124,3 +124,57 @@ export type Capabilities = {
   /** Browser SpeechRecognition availability is detected client-side. */
   model: { stt: string; intent: string; tts: string };
 };
+
+/* -------------------------------------------------------------------------- */
+/* Billing: items, stock, GST bills                                            */
+/* -------------------------------------------------------------------------- */
+
+/** GST slabs a kirana shelf actually moves through. */
+export type GstRate = 0 | 5 | 12 | 18;
+
+export type ItemUnit = "kg" | "g" | "l" | "ml" | "pc" | "pkt" | "dozen";
+
+export type Item = {
+  id: string;
+  name: string;
+  unit: ItemUnit;
+  /** Selling price per unit in rupees, GST charged on top. */
+  price: number;
+  /** Units left in the shop. */
+  stock: number;
+  gstRate: GstRate;
+  updatedAt: string;
+};
+
+export type BillLine = {
+  itemId: string;
+  name: string;
+  qty: number;
+  rate: number;
+  gstRate: GstRate;
+};
+
+export type BillMode = "cash" | "upi" | "udhaar";
+
+export type Bill = {
+  id: string;
+  /** Human number; shown as INV-0007. */
+  number: number;
+  /** Null for walk-in cash customers. */
+  customerId: string | null;
+  customerName: string;
+  lines: BillLine[];
+  /** Money in rupees to 2 decimals. */
+  subtotal: number;
+  gst: number;
+  total: number;
+  mode: BillMode;
+  createdAt: string;
+  /** Khata row written when the bill was converted to udhaar. */
+  transactionId?: string | null;
+};
+
+export type BillingState = {
+  items: Item[];
+  bills: Bill[];
+};

@@ -1,4 +1,4 @@
-import type { Customer, Ledger, Transaction } from "@/lib/types";
+import type { Customer, Item, Ledger, Transaction } from "@/lib/types";
 import { IST } from "@/lib/format";
 
 /**
@@ -142,3 +142,39 @@ export function createSeedLedger(): Ledger {
     transactions,
   };
 }
+
+/**
+ * A believable kirana shelf — ten moving SKUs across the GST slabs a kirana
+ * actually bills at (0% essentials, 5% oil/tea, 12% chips, 18% branded).
+ */
+const SEED_SHELF: Omit<Item, "updatedAt">[] = [
+  { id: "i-atta", name: "Aashirvaad Atta 1 kg", unit: "pc", price: 65, stock: 24, gstRate: 0 },
+  { id: "i-milk", name: "Amul Milk 500 ml", unit: "pkt", price: 27, stock: 40, gstRate: 0 },
+  {
+    id: "i-oil",
+    name: "Fortune Sunflower Oil 1 L",
+    unit: "pkt",
+    price: 149,
+    stock: 15,
+    gstRate: 5,
+  },
+  { id: "i-maggi", name: "Maggi Noodles 4-pack", unit: "pkt", price: 56, stock: 30, gstRate: 18 },
+  { id: "i-parle", name: "Parle-G 800 g", unit: "pc", price: 75, stock: 20, gstRate: 18 },
+  { id: "i-salt", name: "Tata Salt 1 kg", unit: "pkt", price: 28, stock: 50, gstRate: 0 },
+  {
+    id: "i-colgate",
+    name: "Colgate Strong Teeth 200 g",
+    unit: "pc",
+    price: 95,
+    stock: 12,
+    gstRate: 18,
+  },
+  { id: "i-surf", name: "Surf Excel 1 kg", unit: "pkt", price: 115, stock: 18, gstRate: 18 },
+  { id: "i-tea", name: "Red Label Tea 500 g", unit: "pkt", price: 235, stock: 10, gstRate: 5 },
+  { id: "i-bingo", name: "Bingo Mad Angles", unit: "pkt", price: 20, stock: 25, gstRate: 12 },
+];
+
+export const SEED_ITEMS: Item[] = SEED_SHELF.map((item) => ({
+  ...item,
+  updatedAt: "2026-01-01T00:00:00.000Z",
+}));
