@@ -3,6 +3,7 @@
 import { NotebookPen, UserPlus, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { useLang } from "@/components/LanguageProvider";
 import type { Customer } from "@/lib/types";
 
 type Props = {
@@ -31,6 +32,7 @@ export default function AddSheet({
   onAddCustomer,
   onAddEntry,
 }: Props) {
+  const { t } = useLang();
   const [tab, setTab] = useState<"customer" | "entry">("customer");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,8 +58,8 @@ export default function AddSheet({
 
   async function submitCustomer() {
     const trimmed = name.trim();
-    if (!trimmed) return setError("Naam toh likhiye.");
-    if (phone.replace(/\D/g, "").length < 10) return setError("10-digit mobile number daliye.");
+    if (!trimmed) return setError(t("add.errName"));
+    if (phone.replace(/\D/g, "").length < 10) return setError(t("add.errPhone"));
     setBusy(true);
     setError(null);
     try {
@@ -67,7 +69,7 @@ export default function AddSheet({
       setPhone("");
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Save nahi ho paya.");
+      setError(err instanceof Error ? err.message : t("add.errSave"));
     } finally {
       setBusy(false);
     }
@@ -75,8 +77,8 @@ export default function AddSheet({
 
   async function submitEntry() {
     const value = Math.round(Number(amount));
-    if (!customerId) return setError("Kaun sa customer?");
-    if (!(value > 0)) return setError("Amount daliye.");
+    if (!customerId) return setError(t("add.errCustomer"));
+    if (!(value > 0)) return setError(t("add.errAmount"));
     setBusy(true);
     setError(null);
     try {
@@ -90,7 +92,7 @@ export default function AddSheet({
       setNote("");
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Entry save nahi hui.");
+      setError(err instanceof Error ? err.message : t("add.errEntry"));
     } finally {
       setBusy(false);
     }
@@ -102,7 +104,7 @@ export default function AddSheet({
       <section
         role="dialog"
         aria-modal="true"
-        aria-label="Naya customer ya entry jodiye"
+        aria-label={t("add.dialogAria")}
         className="fixed inset-x-0 bottom-0 z-50 mx-auto max-h-[80dvh] w-full max-w-[480px] overflow-y-auto rounded-t-[22px] border-t border-line bg-canvas px-4 pb-6 pt-3 shadow-[0_-24px_60px_-30px_rgb(18_48_36_/_0.6)]"
       >
         <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-line" aria-hidden />
@@ -118,7 +120,7 @@ export default function AddSheet({
               }`}
             >
               <UserPlus size={13} className="mr-1 inline align-[-2px]" />
-              Customer
+              {t("add.tabCustomer")}
             </button>
             <button
               type="button"
@@ -129,13 +131,13 @@ export default function AddSheet({
               }`}
             >
               <NotebookPen size={13} className="mr-1 inline align-[-2px]" />
-              Entry
+              {t("add.tabEntry")}
             </button>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Band karein"
+            aria-label={t("add.close")}
             className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-soft"
           >
             <X size={15} />
@@ -158,21 +160,21 @@ export default function AddSheet({
           >
             <input
               className={FIELD}
-              placeholder="Naam — jaise Sunita Devi"
+              placeholder={t("add.namePh")}
               value={name}
               onChange={(event) => setName(event.target.value)}
               autoComplete="off"
             />
             <input
               className={FIELD}
-              placeholder="Mohalla (optional)"
+              placeholder={t("add.localityPh")}
               value={locality}
               onChange={(event) => setLocality(event.target.value)}
               autoComplete="off"
             />
             <input
               className={FIELD}
-              placeholder="Mobile number"
+              placeholder={t("add.phonePh")}
               value={phone}
               onChange={(event) => setPhone(event.target.value)}
               inputMode="tel"
@@ -183,7 +185,7 @@ export default function AddSheet({
               disabled={busy}
               className="w-full rounded-xl bg-brand px-4 py-3 text-[14.5px] font-bold text-[#F6F3EC] transition disabled:opacity-50"
             >
-              {busy ? "Jod rahe hain…" : "Khata khol do"}
+              {busy ? t("add.opening") : t("add.openKhata")}
             </button>
           </form>
         ) : (
@@ -198,9 +200,9 @@ export default function AddSheet({
               className={FIELD}
               value={customerId}
               onChange={(event) => setCustomerId(event.target.value)}
-              aria-label="Customer chuniye"
+              aria-label={t("add.pickCustomer")}
             >
-              <option value="">Customer chuniye…</option>
+              <option value="">{t("add.pickCustomer")}</option>
               {customers.map((customer) => (
                 <option key={customer.id} value={customer.id}>
                   {customer.name}
@@ -211,7 +213,7 @@ export default function AddSheet({
 
             <input
               className={FIELD}
-              placeholder="Kitne rupaye?"
+              placeholder={t("add.amountPh")}
               value={amount}
               onChange={(event) => setAmount(event.target.value)}
               inputMode="numeric"
@@ -232,14 +234,14 @@ export default function AddSheet({
                       : "border-line bg-surface text-muted"
                   }`}
                 >
-                  {value === "credit" ? "Udhaar (diya)" : "Jama (mil gaya)"}
+                  {value === "credit" ? t("add.typeCredit") : t("add.typePayment")}
                 </button>
               ))}
             </div>
 
             <input
               className={FIELD}
-              placeholder="Note (optional) — jaise 'Dahi 2 packet'"
+              placeholder={t("add.notePh")}
               value={note}
               onChange={(event) => setNote(event.target.value)}
             />
@@ -249,7 +251,7 @@ export default function AddSheet({
               disabled={busy}
               className="w-full rounded-xl bg-brand px-4 py-3 text-[14.5px] font-bold text-[#F6F3EC] transition disabled:opacity-50"
             >
-              {busy ? "Likha ja raha hai…" : "Khate mein likho"}
+              {busy ? t("add.writing") : t("add.submitEntry")}
             </button>
           </form>
         )}

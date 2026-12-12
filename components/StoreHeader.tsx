@@ -1,23 +1,31 @@
 "use client";
 
-import { Lock, LockOpen, Store } from "lucide-react";
+import { Globe, Lock, LockOpen, Store } from "lucide-react";
 
 import { useEffect, useState } from "react";
+
+import { useLang } from "@/components/LanguageProvider";
+import { LANGS, LANG_LABELS, LOCALE, type Lang } from "@/lib/i18n";
 
 type Props = {
   voiceLock: boolean;
   onToggleVoiceLock: () => void;
 };
 
-/** Store identity + the two status pills the spec asks for. */
+/** Store identity + the status pills + the language switcher. */
 export default function StoreHeader({ voiceLock, onToggleVoiceLock }: Props) {
+  const { lang, setLang, t } = useLang();
   const [today, setToday] = useState("");
 
   useEffect(() => {
     setToday(
-      new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }),
+      new Date().toLocaleDateString(LOCALE[lang], {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+      }),
     );
-  }, []);
+  }, [lang]);
 
   return (
     <header className="store-header px-4 pt-4 pb-3">
@@ -33,7 +41,7 @@ export default function StoreHeader({ voiceLock, onToggleVoiceLock }: Props) {
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-soft px-2.5 py-1 text-[11px] font-bold text-brand">
           <i className="status-dot" aria-hidden />
-          Store Open
+          {t("header.open")}
         </span>
       </div>
 
@@ -42,7 +50,7 @@ export default function StoreHeader({ voiceLock, onToggleVoiceLock }: Props) {
           type="button"
           onClick={onToggleVoiceLock}
           aria-pressed={voiceLock}
-          title="Voice Lock keeps the mic ready. Turn it off to mute the mic."
+          title={t("header.lockHint")}
           className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11.5px] font-semibold transition ${
             voiceLock
               ? "border-brand/25 bg-brand-soft text-brand"
@@ -54,8 +62,25 @@ export default function StoreHeader({ voiceLock, onToggleVoiceLock }: Props) {
           ) : (
             <LockOpen size={13} strokeWidth={2.4} />
           )}
-          Voice Lock: {voiceLock ? "Active" : "Off"}
+          {voiceLock ? t("header.lockOn") : t("header.lockOff")}
         </button>
+
+        <label className="ml-auto inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 py-1.5 text-[11.5px] font-semibold text-ink-soft">
+          <Globe size={13} strokeWidth={2.4} aria-hidden />
+          <span className="sr-only">{t("header.langAria")}</span>
+          <select
+            value={lang}
+            onChange={(event) => setLang(event.target.value as Lang)}
+            aria-label={t("header.langAria")}
+            className="max-w-[92px] cursor-pointer appearance-none bg-transparent text-[11.5px] font-semibold text-ink-soft focus:outline-none"
+          >
+            {LANGS.map((code) => (
+              <option key={code} value={code}>
+                {LANG_LABELS[code]}
+              </option>
+            ))}
+          </select>
+        </label>
       </div>
     </header>
   );

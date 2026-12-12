@@ -2,6 +2,7 @@
 
 import { CheckCircle2, Timer, Volume2, X } from "lucide-react";
 
+import { useLang } from "@/components/LanguageProvider";
 import { formatRupees } from "@/lib/format";
 import type { VoiceResponse } from "@/lib/types";
 
@@ -13,6 +14,8 @@ type Props = {
   onDismiss: () => void;
 };
 
+type Translate = ReturnType<typeof useLang>["t"];
+
 function badgeTone(intent: Turn["intent"]) {
   if (intent.status === "NEEDS_CLARIFICATION") return "badge-accent";
   if (intent.status === "RETRY") return "badge-danger";
@@ -20,49 +23,53 @@ function badgeTone(intent: Turn["intent"]) {
   return "badge-brand";
 }
 
-function actionLabel(turn: Turn) {
+function actionLabel(turn: Turn, t: Translate) {
   const { intent } = turn;
   if (intent.status === "NEEDS_CLARIFICATION") {
     return intent.candidates && intent.candidates.length > 1
-      ? `${intent.candidates.length} matches`
+      ? t("tr.matches", { n: intent.candidates.length })
       : intent.amount
-        ? "Which customer?"
-        : "Amount?";
+        ? t("tr.whichCustomer")
+        : t("tr.amountQ");
   }
   switch (intent.action) {
     case "ADD_UDHAAR":
       return intent.correctedFrom
-        ? `Self-Corrected → ${formatRupees(intent.amount ?? 0)}`
-        : `Udhaar +${formatRupees(intent.amount ?? 0)}`;
+        ? t("tr.corrected", { amount: formatRupees(intent.amount ?? 0) })
+        : t("tr.udhaar", { amount: formatRupees(intent.amount ?? 0) });
     case "RECEIVE_PAYMENT":
       return intent.correctedFrom
-        ? `Self-Corrected → ${formatRupees(intent.amount ?? 0)}`
-        : `Jama −${formatRupees(intent.amount ?? 0)}`;
+        ? t("tr.corrected", { amount: formatRupees(intent.amount ?? 0) })
+        : t("tr.jama", { amount: formatRupees(intent.amount ?? 0) });
     case "CORRECT_ENTRY":
-      return `Corrected ${formatRupees(intent.correctedFrom ?? 0)} → ${formatRupees(intent.amount ?? 0)}`;
+      return t("tr.correctedTo", {
+        from: formatRupees(intent.correctedFrom ?? 0),
+        to: formatRupees(intent.amount ?? 0),
+      });
     case "QUERY_SUMMARY":
-      return "Summary";
+      return t("tr.summary");
     case "NEEDS_CLARIFICATION":
       return intent.candidates && intent.candidates.length > 1
-        ? `${intent.candidates.length} matches`
-        : "Needs Clarification";
+        ? t("tr.matches", { n: intent.candidates.length })
+        : t("tr.needsClarification");
     default:
-      return turn.transcript ? "Low Confidence" : "Didn't hear";
+      return turn.transcript ? t("tr.lowConfidence") : t("tr.didntHear");
   }
 }
 
 /** Short, visible reason — hover titles are useless on a phone. */
-function sttLabel(error?: string) {
-  if (!error) return "STT fail";
-  if (error.toLowerCase().includes("silent")) return "Mic khamosh";
-  if (error.includes("No STT key")) return "Key nahi mili";
-  if (error.includes("No audio")) return "Audio nahi aayi";
-  if (error.includes("failed")) return "STT fail";
-  return "Error";
+function sttLabel(error: string | undefined, t: Translate) {
+  if (!error) return t("stt.fail");
+  if (error.toLowerCase().includes("silent")) return t("stt.silent");
+  if (error.includes("No STT key")) return t("stt.noKey");
+  if (error.includes("No audio")) return t("stt.noAudio");
+  if (error.includes("failed")) return t("stt.fail");
+  return t("stt.error");
 }
 
 /** The judge-facing card: what we heard, what the brain parsed, how long it took. */
 export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
+  const { t } = useLang();
   const seconds = (turn.latency / 1000).toFixed(1);
   const cleared = turn.ok && turn.intent.status === "OK";
 
@@ -71,13 +78,13 @@ export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
       <header className="flex items-center gap-2">
         <span className={`badge-pill ${badgeTone(turn.intent)}`}>
           {cleared ? <CheckCircle2 size={11} /> : null}
-          {actionLabel(turn)}
+          {actionLabel(turn, t)}
         </span>
 
         <button
           type="button"
           onClick={onDismiss}
-          aria-label="Dismiss transcript"
+          aria-label={t("transcript.dismissAria")}
           className="ml-auto grid h-6 w-6 place-items-center rounded-full text-muted hover:bg-surface-alt"
         >
           <X size={13} />
@@ -85,7 +92,7 @@ export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
       </header>
 
       <p className="mt-2 line-clamp-2 text-[13.5px] italic leading-snug text-ink-soft">
-        {turn.transcript ? `“${turn.transcript}”` : "Kuch sunai nahi diya."}
+        {turn.transcript ? `“${turn.transcript}”` : t("transcript.noAudio")}
       </p>
 
       <p className="mt-1.5 text-[13px] leading-snug text-ink">{turn.reply}</p>
@@ -96,13 +103,13 @@ export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
           {seconds}s
         </span>
         <span className="badge-pill bg-surface-alt text-ink-soft">
-          {turn.intentProvider === "groq" ? "qwen3.8-27b" : "local rules"}
+          {turn.intentProvider === "groq" ? "qwen3.8-27b" : t("transcript.modelLocal")}
         </span>
         {turn.sttError && (
           <span
             className={`badge-pill ${turn.sttNeedsClientRetry ? "badge-danger" : "badge-accent"}`}
           >
-            {sttLabel(turn.sttError)}
+            {sttLabel(turn.sttError, t)}
           </span>
         )}
         <button
@@ -115,7 +122,7 @@ export default function TranscriptCard({ turn, onReplay, onDismiss }: Props) {
           ) : (
             <Volume2 size={11} />
           )}
-          Sunao
+          {t("transcript.replay")}
         </button>
       </footer>
     </section>

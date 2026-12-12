@@ -3,6 +3,8 @@
 import { ArrowUp, Mic, Square, Volume2, VolumeX } from "lucide-react";
 import { useRef } from "react";
 
+import { useLang } from "@/components/LanguageProvider";
+
 type Props = {
   listening: boolean;
   processing: boolean;
@@ -31,6 +33,7 @@ export default function ActionBar({
   onToggleSound,
   caption,
 }: Props) {
+  const { t } = useLang();
   const inputRef = useRef<HTMLInputElement>(null);
   const canSend = draft.trim().length > 0 && !processing;
 
@@ -50,15 +53,15 @@ export default function ActionBar({
             type="text"
             value={draft}
             onChange={(event) => onDraftChange(event.target.value)}
-            placeholder="Ya yahan likhiye…"
-            aria-label="Bolne ki jagah likhiye"
+            placeholder={t("bar.draftPh")}
+            aria-label={t("bar.draftAria")}
             disabled={processing}
             className="min-w-0 flex-1 rounded-full border border-line bg-surface-alt px-4 py-2.5 text-[14.5px] text-ink placeholder:text-muted/80 focus:border-brand/40 focus:bg-surface focus:outline-none focus:ring-2 focus:ring-brand/20"
           />
           <button
             type="submit"
             disabled={!canSend}
-            aria-label="Likha hua bhejein"
+            aria-label={t("bar.sendAria")}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-brand text-[#F6F3EC] transition disabled:opacity-35"
           >
             <ArrowUp size={17} strokeWidth={2.6} />
@@ -79,7 +82,7 @@ export default function ActionBar({
             type="button"
             onClick={onToggleSound}
             aria-pressed={soundOn}
-            title={soundOn ? "Saathi bol raha hai — band karein" : "Saathi chup hai — sunaiye"}
+            title={soundOn ? t("bar.soundOnTitle") : t("bar.soundOffTitle")}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-soft transition"
           >
             {soundOn ? <Volume2 size={17} /> : <VolumeX size={17} />}
@@ -91,10 +94,10 @@ export default function ActionBar({
             disabled={processing || !voiceLock}
             aria-label={
               listening
-                ? "Recording — tap to finish"
+                ? t("bar.micRecordingAria")
                 : voiceLock
-                  ? "Start voice entry"
-                  : "Mic muted by voice lock"
+                  ? t("bar.micStartAria")
+                  : t("bar.micMutedAria")
             }
             aria-pressed={listening}
             data-listening={listening}
@@ -117,7 +120,7 @@ export default function ActionBar({
             onClick={() => {
               inputRef.current?.focus();
             }}
-            aria-label="Type karna hai? Box par aayein"
+            aria-label={t("bar.focusBoxAria")}
             className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-soft transition"
           >
             <ArrowUp size={17} strokeWidth={2.4} className="rotate-90" />

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { BCP47, t, type Lang } from "@/lib/i18n";
 import { convertToWav } from "@/lib/wav";
 import type { Capabilities, Ledger, VoiceResponse } from "@/lib/types";
 
@@ -16,8 +17,12 @@ import type { Capabilities, Ledger, VoiceResponse } from "@/lib/types";
  *
  * When server STT comes back empty the browser recognizer gets one *visible*
  * second chance ("Ek baar aur boliye") instead of a silent one. Every failure
- * path ends in a user-visible Hinglish message and `onStatus("idle")`, so a
- * failed attempt can never leave the mic stuck in "recording".
+ * path ends in a user-visible message and `onStatus("idle")`, so a failed
+ * attempt can never leave the mic stuck in "recording".
+ *
+ * The shop's language travels with every turn: it selects the browser
+ * recognizer's `lang`, the request body's `language`, and the fallback
+ * speech voice.
  */
 
 const MIME_CANDIDATES = [
@@ -50,6 +55,8 @@ type Options = {
   pendingRef: React.RefObject<PendingClarification | null>;
   soundOn: boolean;
   voiceLocked: boolean;
+  /** Shop language — recognition, request and reply all follow it. */
+  lang: Lang;
   onResult: (response: VoiceTurn) => void;
   onStatus: (status: "idle" | "recording" | "processing") => void;
   onNotice?: (message: string) => void;
@@ -109,22 +116,22 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T | null> {
 }
 
 /** SpeechRecognition error codes → the sentence the shopkeeper actually reads. */
-function recognitionErrorText(code: string | null | undefined) {
+function recognitionErrorText(code: string | null | undefined, lang: Lang) {
   switch (code) {
     case "not-allowed":
     case "service-not-allowed":
-      return "Mic permission chahiye — browser mein microphone allow karein.";
+      return t(lang, "hook.errPerm");
     case "audio-capture":
-      return "Mic nahi mila — apna microphone/device check karein.";
+      return t(lang, "hook.errNoDevice");
     case "network":
-      return "Speech service tak nahi pahuncha — internet check karein, ya likh kar bhejein.";
+      return t(lang, "hook.errNetwork");
     case "no-speech":
     case "timeout":
-      return "Awaaz samajh nahi aayi — mic ke paas bol kar dobara try karein, ya likh kar bhejein.";
+      return t(lang, "hook.errNoSpeech");
     case "unsupported":
-      return "Is browser mein speech recognition nahi hai — neeche likh kar bhejein.";
+      return t(lang, "hook.errUnsupported");
     default:
-      return "Awaaz samajh nahi aayi — dobara bol kar try karein, ya likh kar bhejein.";
+      return t(lang, "hook.errGeneric");
   }
 }
 
@@ -135,6 +142,7 @@ export function useVoicePipeline(options: Options) {
     pendingRef,
     soundOn,
     voiceLocked,
+    lang,
     onResult,
     onStatus,
     onNotice,
@@ -162,10 +170,16 @@ export function useVoicePipeline(options: Options) {
   const browserTranscriptRef = useRef("");
   const busyRef = useRef(false);
   const soundRef = useRef(soundOn);
+  /** Read inside long callbacks without re-creating them on every switch. */
+  const langRef = useRef(lang);
 
   useEffect(() => {
     soundRef.current = soundOn;
   }, [soundOn]);
+
+  useEffect(() => {
+    langRef.current = lang;
+  }, [lang]);
 
   /* ---------------------------------------------------------------------- */
   /* Speech output                                                           */
@@ -177,13 +191,13 @@ export function useVoicePipeline(options: Options) {
     if (audio?.base64) {
       try {
         const clip = new Audio(`data:${audio.mime};base64,${audio.base64}`);
-        clip.play().catch(() => speakWithBrowser(text));
+        clip.play().catch(() => speakWithBrowser(text, langRef.current));
         return;
       } catch {
         // fall through to the browser voice
       }
     }
-    speakWithBrowser(text);
+    speakWithBrowser(text, langRef.current);
   }, []);
 
   /* ---------------------------------------------------------------------- */
@@ -206,6 +220,7 @@ export function useVoicePipeline(options: Options) {
           body: JSON.stringify({
             audio: payload.audio,
             text: payload.text,
+            language: langRef.current,
             ledger: ledgerRef.current ?? undefined,
             pending: pendingRef.current ?? undefined,
           }),
@@ -218,10 +233,11 @@ export function useVoicePipeline(options: Options) {
         // so the shopkeeper knows to speak again instead of staring at a
         // spinner that silently times out.
         if (result.sttNeedsClientRetry && !payload.text) {
-          onNotice?.("Ek baar aur boliye — ab main browser se sun raha hoon.");
+          onNotice?.(t(langRef.current, "hook.retryNotice"));
           onStatus("recording");
           const outcome = await recognizeOnce({
             timeoutMs: 10_000,
+            lang: langRef.current,
             onPartial: (text) => setLiveTranscript(text),
           });
           onStatus("processing");
@@ -231,7 +247,7 @@ export function useVoicePipeline(options: Options) {
             await send({ ...payload, text: outcome.text, label: "browser" });
             return;
           }
-          onNotice?.(recognitionErrorText(outcome.error));
+          onNotice?.(recognitionErrorText(outcome.error, langRef.current));
         }
 
         setLiveTranscript(result.transcript);
@@ -241,10 +257,10 @@ export function useVoicePipeline(options: Options) {
       } catch (caught) {
         setError(
           caught instanceof Error
-            ? `Pipeline error: ${caught.message}`
-            : "Voice pipeline failed. Try again.",
+            ? t(langRef.current, "hook.errTemplate", { message: caught.message })
+            : t(langRef.current, "hook.errGenericPipeline"),
         );
-        onNotice?.("Voice pipeline fail — dobara try karein.");
+        onNotice?.(t(langRef.current, "hook.pipelineFail"));
       } finally {
         busyRef.current = false;
         setProcessing(false);
@@ -357,7 +373,7 @@ export function useVoicePipeline(options: Options) {
 
   const start = useCallback(async () => {
     if (voiceLocked) {
-      onNotice?.("Voice lock is on — tap the pill in the header to unlock the mic.");
+      onNotice?.(t(langRef.current, "hook.lockNotice"));
       return;
     }
     if (busyRef.current || listening) return;
@@ -369,7 +385,7 @@ export function useVoicePipeline(options: Options) {
     const serverStt = caps ? caps.stt.length > 0 : true;
 
     if (!serverStt && !speechRecognitionSupported()) {
-      setError("Is browser mein speech recognition nahi hai — neeche sample chip tap karein.");
+      setError(t(langRef.current, "hook.noRecognition"));
       onStatus("idle");
       return;
     }
@@ -435,7 +451,7 @@ export function useVoicePipeline(options: Options) {
             type: recorder.mimeType || "audio/webm",
           });
           if (blob.size < 900) {
-            setError("Bohot chhota recording — thoda der tak dabaye rakhein.");
+            setError(t(langRef.current, "hook.errShort"));
             teardown();
             onStatus("idle");
             return;
@@ -443,9 +459,7 @@ export function useVoicePipeline(options: Options) {
           // A silent capture can never be transcribed — say so instead of
           // burning an API call and replying "amount phir se boliye".
           if (levelSampledRef.current && peakRef.current < SILENCE_PEAK) {
-            setError(
-              "Awaaz record nahi hui — mic device ya permission check karein, phir se boliye.",
-            );
+            setError(t(langRef.current, "hook.errSilent"));
             teardown();
             onStatus("idle");
             return;
@@ -464,7 +478,7 @@ export function useVoicePipeline(options: Options) {
               await send({ audio });
             } catch {
               teardown();
-              setError("Recording bhejne mein dikkat — dobara try karein.");
+              setError(t(langRef.current, "hook.errSend"));
               onStatus("idle");
             }
           })();
@@ -476,7 +490,7 @@ export function useVoicePipeline(options: Options) {
         const Recognition = window.SpeechRecognition ?? window.webkitSpeechRecognition;
         if (Recognition) {
           const session = new Recognition();
-          session.lang = "hi-IN";
+          session.lang = BCP47[langRef.current];
           session.interimResults = true;
           session.continuous = true;
           session.onresult = (event: SpeechRecognitionEventLike) => {
@@ -502,7 +516,7 @@ export function useVoicePipeline(options: Options) {
                 // already gone
               }
               teardown();
-              setError(recognitionErrorText(code));
+              setError(recognitionErrorText(code, langRef.current));
               onStatus("idle");
             }
           };
@@ -520,10 +534,10 @@ export function useVoicePipeline(options: Options) {
       teardown();
       setError(
         caught instanceof Error && caught.name === "NotAllowedError"
-          ? "Mic permission chahiye — browser mein microphone allow karein."
+          ? t(langRef.current, "hook.errPerm")
           : caught instanceof Error && caught.name === "NotFoundError"
-            ? "Koi microphone nahi mila — device check karein."
-            : "Mic start nahi hua — dobara try karein.",
+            ? t(langRef.current, "hook.errNoDevice")
+            : t(langRef.current, "hook.errStart"),
       );
       onStatus("idle");
     }
@@ -554,13 +568,11 @@ export function useVoicePipeline(options: Options) {
         setProcessing(false);
         onStatus("idle");
         if (outcome.error) {
-          setError(recognitionErrorText(outcome.error));
+          setError(recognitionErrorText(outcome.error, langRef.current));
         } else if (levelSampledRef.current && peakRef.current < SILENCE_PEAK) {
-          setError(
-            "Awaaz record nahi hui — mic device ya permission check karein, phir se boliye.",
-          );
+          setError(t(langRef.current, "hook.errSilent"));
         } else {
-          setError(recognitionErrorText(null));
+          setError(recognitionErrorText(null, langRef.current));
         }
       })();
       return;
@@ -613,9 +625,9 @@ export function useVoicePipeline(options: Options) {
 
 /** One-shot browser recognition for the visible "Ek baar aur boliye" retry. */
 function recognizeOnce(
-  options: { timeoutMs?: number; onPartial?: (text: string) => void } = {},
+  options: { timeoutMs?: number; lang?: Lang; onPartial?: (text: string) => void } = {},
 ): Promise<RecognitionOutcome> {
-  const { timeoutMs = 10_000, onPartial } = options;
+  const { timeoutMs = 10_000, lang = "hi", onPartial } = options;
   return new Promise((resolve) => {
     const Recognition =
       typeof window === "undefined"
@@ -639,7 +651,7 @@ function recognizeOnce(
       }
       resolve({ text: transcript.trim(), error });
     };
-    session.lang = "hi-IN";
+    session.lang = BCP47[lang];
     session.interimResults = true;
     session.continuous = false;
     session.onresult = (event: SpeechRecognitionEventLike) => {
@@ -664,17 +676,21 @@ function recognizeOnce(
   });
 }
 
-function speakWithBrowser(text: string) {
+function speakWithBrowser(text: string, lang: Lang) {
   if (typeof window === "undefined" || !window.speechSynthesis) return;
   try {
     const synth = window.speechSynthesis;
     synth.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
     const voices = synth.getVoices();
-    const hindi = voices.find((voice) => voice.lang?.toLowerCase().startsWith("hi"));
-    const english = voices.find((voice) => voice.lang?.toLowerCase().startsWith("en-in"));
-    utterance.voice = hindi ?? english ?? voices[0] ?? null;
-    utterance.lang = "hi-IN";
+    // Prefer the shop's language, then a close fallback (a device without a
+    // Kannada voice still says the reply), then anything available.
+    const exact = voices.find((voice) => voice.lang?.toLowerCase().startsWith(lang));
+    const fallback = voices.find((voice) =>
+      voice.lang?.toLowerCase().startsWith(lang === "kn" ? "hi" : "en"),
+    );
+    utterance.voice = exact ?? fallback ?? voices[0] ?? null;
+    utterance.lang = BCP47[lang];
     utterance.rate = 1;
     synth.speak(utterance);
   } catch {

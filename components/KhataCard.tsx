@@ -3,6 +3,7 @@
 import { ChevronDown, Clock3, MapPin, MessageCircle } from "lucide-react";
 import { useState } from "react";
 
+import { useLang } from "@/components/LanguageProvider";
 import { dateTimeLabel, formatRupees, relativeLabel } from "@/lib/format";
 import { whatsappReminder } from "@/lib/ledger";
 import type { Customer, Transaction } from "@/lib/types";
@@ -28,6 +29,7 @@ type Props = {
 
 /** One khata row: name, locality, last activity, balance and a WhatsApp nudge. */
 export default function KhataCard({ customer, balance, transactions }: Props) {
+  const { lang, t } = useLang();
   const [open, setOpen] = useState(false);
   const mine = transactions
     .filter((transaction) => transaction.customerId === customer.id)
@@ -57,7 +59,7 @@ export default function KhataCard({ customer, balance, transactions }: Props) {
 
           <span className="mt-1 flex items-center gap-1.5 text-[11.5px] text-muted">
             <Clock3 size={11} />
-            {latest ? relativeLabel(latest.createdAt) : "nayi khata"}
+            {latest ? relativeLabel(latest.createdAt, lang) : t("khata.new")}
           </span>
         </span>
 
@@ -66,7 +68,7 @@ export default function KhataCard({ customer, balance, transactions }: Props) {
             {formatRupees(balance)}
           </span>
           <span className="text-[10px] font-semibold uppercase tracking-[0.1em] text-muted">
-            {balance > 0 ? "baaki" : "clear"}
+            {balance > 0 ? t("khata.due") : t("khata.clear")}
           </span>
         </span>
 
@@ -102,7 +104,7 @@ export default function KhataCard({ customer, balance, transactions }: Props) {
 
       {open && (
         <div className="border-t border-line/70 bg-canvas px-3.5 py-3">
-          <p className="mb-2 text-[12.5px] font-bold text-ink">Recent entries</p>
+          <p className="mb-2 text-[12.5px] font-bold text-ink">{t("khata.recent")}</p>
           <ul className="space-y-2">
             {mine.slice(0, 5).map((transaction) => (
               <li
@@ -111,7 +113,7 @@ export default function KhataCard({ customer, balance, transactions }: Props) {
               >
                 <span className="min-w-0 truncate text-ink-soft">
                   {transaction.note} <span className="text-muted">·</span>{" "}
-                  <span className="text-muted">{dateTimeLabel(transaction.createdAt)}</span>
+                  <span className="text-muted">{dateTimeLabel(transaction.createdAt, lang)}</span>
                 </span>
                 <span
                   className={`balance-amount shrink-0 font-bold ${
@@ -123,7 +125,7 @@ export default function KhataCard({ customer, balance, transactions }: Props) {
                 </span>
               </li>
             ))}
-            {!mine.length && <li className="text-[12.5px] text-muted">Abhi koi entry nahi.</li>}
+            {!mine.length && <li className="text-[12.5px] text-muted">{t("khata.empty")}</li>}
           </ul>
         </div>
       )}

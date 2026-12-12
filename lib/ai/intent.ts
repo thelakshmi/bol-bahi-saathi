@@ -38,7 +38,7 @@ const QUERIES = [
 
 const SYSTEM_PROMPT = `You are the intent parser for "Dukaan Saathi", a voice ledger for Indian kirana shops.
 
-You receive ONE transcript of code-mixed Hindi/English speech (possibly Devanagari), the shop's customer list, the previous utterance's transaction, and today's totals.
+You receive ONE transcript of code-mixed Hindi/English/Kannada speech (Latin, Devanagari or Kannada script), the shop's customer list, the previous utterance's transaction, and today's totals.
 
 Return ONLY a JSON object with these keys:
 {
@@ -59,7 +59,7 @@ Rules:
 4. Questions such as "Aaj kitna udhaar gaya?", "Total pending kitna hai?" -> QUERY_SUMMARY with the matching query.
 5. Two customers share a first name and no locality was spoken -> NEEDS_CLARIFICATION, status NEEDS_CLARIFICATION, candidates = every id that shares that name, amount kept if one was said.
 6. Empty, gibberish or unclear -> RETRY, status RETRY, amount null.
-7. Spoken Hindi numbers must be converted: "teen sau chaalis" = 340, "do hazaar" = 2000.
+7. Spoken numbers must be converted: "teen sau chaalis" = 340, "do hazaar" = 2000, "ನೂರು ಇಪ್ಪತ್ತು" = 120.
 8. Only use ids that exist in the customer list. Never invent a customer.`;
 
 function buildUserPrompt(ctx: ParseContext, transcript: string) {

@@ -1,4 +1,5 @@
 import type { Customer } from "@/lib/types";
+import { SARVAM_LANG, WHISPER_LANG, type Lang } from "@/lib/i18n";
 
 /**
  * Step A — Speech to text.
@@ -6,6 +7,11 @@ import type { Customer } from "@/lib/types";
  * Sarvam `saaras:v4` first (built for Indian code-mixing and street noise),
  * Groq `whisper-large-v3-turbo` as the fallback. Returns `null` when neither
  * provider has a key so the client can fall back to browser recognition.
+ *
+ * `language` is the shop's chosen language: it maps to each provider's own
+ * code (`hi-IN` / `kn-IN` / `en-IN` for Sarvam, `hi` / `kn` / `en` for Whisper)
+ * and wins over the static env override, which remains the fallback for
+ * deployments that never send one.
  */
 
 const SARVAM_URL = process.env.SARVAM_STT_URL ?? "https://api.sarvam.ai/speech-to-text";
@@ -61,7 +67,8 @@ function openSarvamCooldown(reason: string) {
 async function transcribeWithSarvam(
   audio: AudioPayload,
   customers: Customer[],
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
+  language: Lang | undefined,
 ): Promise<string | null> {
   const key = process.env.SARVAM_API_KEY;
   if (!key) return null;
@@ -72,9 +79,8 @@ async function transcribeWithSarvam(
   form.append("model", process.env.SARVAM_STT_MODEL ?? "saaras:v4");
   // codemix keeps Indic words in Devanagari; `translit` is the Latin-only mode.
   form.append("mode", process.env.SARVAM_STT_MODE ?? "codemix");
-  if (process.env.SARVAM_STT_LANGUAGE) {
-    form.append("language_code", process.env.SARVAM_STT_LANGUAGE);
-  }
+  const languageCode = language ? SARVAM_LANG[language] : process.env.SARVAM_STT_LANGUAGE;
+  if (languageCode) form.append("language_code", languageCode);
   // Bias recognition towards the shop's own customer names and localities.
   // Sarvam rejects the whole request on duplicates (two customers in one mohalla
   // is the normal case in a khata), so dedupe before sending.
@@ -117,7 +123,8 @@ async function transcribeWithSarvam(
 
 async function transcribeWithGroq(
   audio: AudioPayload,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
+  language: Lang | undefined,
 ): Promise<string | null> {
   const key = process.env.GROQ_API_KEY;
   if (!key) return null;
@@ -126,7 +133,8 @@ async function transcribeWithGroq(
   form.append("file", toBlob(audio), fileName(audio.mime));
   form.append("model", process.env.GROQ_STT_MODEL ?? "whisper-large-v3-turbo");
   form.append("response_format", "json");
-  if (process.env.GROQ_STT_LANGUAGE) form.append("language", process.env.GROQ_STT_LANGUAGE);
+  const whisperLanguage = language ? WHISPER_LANG[language] : process.env.GROQ_STT_LANGUAGE;
+  if (whisperLanguage) form.append("language", whisperLanguage);
 
   try {
     const response = await fetch(GROQ_URL, {
@@ -156,11 +164,12 @@ export async function transcribe(
   audio: AudioPayload,
   customers: Customer[],
   signal?: AbortSignal,
+  language?: Lang,
 ): Promise<SttResult> {
-  const sarvam = await transcribeWithSarvam(audio, customers, signal);
+  const sarvam = await transcribeWithSarvam(audio, customers, signal, language);
   if (sarvam) return { text: sarvam, provider: "sarvam" };
 
-  const groq = await transcribeWithGroq(audio, signal);
+  const groq = await transcribeWithGroq(audio, signal, language);
   if (groq) return { text: groq, provider: "groq" };
 
   return null;

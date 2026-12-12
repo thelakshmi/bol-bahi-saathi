@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { parseIntent } from "@/lib/ai/intent";
 import { hasSttProvider, transcribe } from "@/lib/ai/stt";
 import { synthesize } from "@/lib/ai/tts";
+import { isLang, type Lang } from "@/lib/i18n";
 import {
   applyTransaction,
   balanceForCustomer,
@@ -17,6 +18,7 @@ import {
   type ParseContext,
   type RecentTransaction,
 } from "@/lib/parser";
+import { retryReply, silentRecordingReply, writeFailedReply } from "@/lib/replies";
 import { createSeedLedger } from "@/lib/seed";
 import { correctEntry, loadLedger, storageProvider, writeEntry } from "@/lib/storage";
 import { SILENT_WAV_PEAK, wavPeak } from "@/lib/wav";
@@ -32,6 +34,8 @@ type VoiceRequest = {
   text?: string;
   /** Current browser ledger — only used when Supabase is not configured. */
   ledger?: Ledger;
+  /** Shop language — STT, TTS and the spoken reply follow it. */
+  language?: Lang;
   /** An unanswered clarifying question, carried over to the next utterance. */
   pending?: {
     amount: number;
@@ -90,6 +94,8 @@ export async function POST(request: Request) {
   const started = Date.now();
   const body = (await request.json().catch(() => ({}))) as VoiceRequest;
   const storage = storageProvider();
+  // Absent or bogus → undefined, so static env overrides still apply.
+  const language = isLang(body.language) ? body.language : undefined;
 
   let sttMs = 0;
   let intentMs = 0;
@@ -133,14 +139,14 @@ export async function POST(request: Request) {
         return NextResponse.json(
           baseResponse({
             sttError: "Recording was silent.",
-            reply: "Mic se aawaaz nahi aayi — microphone check karke dobara boliye.",
+            reply: silentRecordingReply(language),
             sttNeedsClientRetry: false,
             timings: { stt: 0, intent: 0, tts: 0, total: Date.now() - started },
           }),
         );
       }
       const sttStarted = Date.now();
-      const result = await transcribe(body.audio, ledger.customers);
+      const result = await transcribe(body.audio, ledger.customers, undefined, language);
       sttMs = Date.now() - sttStarted;
       if (result) {
         transcript = result.text;
@@ -158,6 +164,7 @@ export async function POST(request: Request) {
         sttProvider,
         sttNeedsClientRetry,
         sttError,
+        reply: retryReply(language),
         timings: { stt: sttMs, intent: 0, tts: 0, total: Date.now() - started },
       }),
     );
@@ -166,7 +173,7 @@ export async function POST(request: Request) {
   /* ---------------------------------------------------------------------- */
   /* Step B — intent, disambiguation, self-correction                        */
   /* ---------------------------------------------------------------------- */
-  const ctx: ParseContext = { ledger, recentTransaction: recent };
+  const ctx: ParseContext = { ledger, recentTransaction: recent, lang: language };
   const intentStarted = Date.now();
   const { intent: parsed, provider } = await parseIntent(transcript, ctx);
   intentMs = Date.now() - intentStarted;
@@ -261,8 +268,7 @@ export async function POST(request: Request) {
         transcript,
         intent,
         intentProvider: provider,
-        reply:
-          "Khate mein likhne mein dikkat aa gayi. Dobara boliye, main phir se koshish karta hoon.",
+        reply: writeFailedReply(language),
         sttError: error instanceof Error ? error.message : "write failed",
         timings: {
           stt: sttMs,
@@ -277,10 +283,10 @@ export async function POST(request: Request) {
   /* ---------------------------------------------------------------------- */
   /* Spoken reply                                                            */
   /* ---------------------------------------------------------------------- */
-  const reply = describeReply(intent, { ledger, recentTransaction: recent });
+  const reply = describeReply(intent, { ledger, recentTransaction: recent, lang: language });
 
   const ttsStarted = Date.now();
-  const audio = await synthesize(reply);
+  const audio = await synthesize(reply, undefined, language);
   ttsMs = Date.now() - ttsStarted;
 
   if (balance === null && intent.customerId) {

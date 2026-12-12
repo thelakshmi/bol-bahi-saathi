@@ -1,6 +1,7 @@
-import { formatRupees, spokenRupees } from "@/lib/format";
+import { formatRupees } from "@/lib/format";
 import { extractAmounts, toLatin } from "@/lib/hindi";
-import { balanceForCustomer, outstandingTotal, totalsForDay } from "@/lib/ledger";
+import { amountQuestion, clarificationQuestion, describeReply, RETRY_MESSAGE } from "@/lib/replies";
+import type { Lang } from "@/lib/i18n";
 import type { Customer, Ledger, ParsedIntent, QueryTopic, Transaction } from "@/lib/types";
 
 /**
@@ -8,9 +9,14 @@ import type { Customer, Ledger, ParsedIntent, QueryTopic, Transaction } from "@/
  *
  * This is the fallback brain: it runs when `GROQ_API_KEY` is missing or the LLM
  * call fails, and it is what makes the app demo-able with zero keys. It handles
- * code-mixed Hindi/English, Devanagari transcripts, mid-sentence self-correction,
- * first-name collisions and low-confidence input.
+ * code-mixed Hindi/English/Kannada (Latin, Devanagari and Kannada script),
+ * mid-sentence self-correction, first-name collisions and low-confidence input.
+ *
+ * Replies live in `lib/replies.ts`; the functions below are re-exported so the
+ * original import sites keep working.
  */
+
+export { amountQuestion, clarificationQuestion, describeReply, RETRY_MESSAGE };
 
 export type RecentTransaction = Pick<
   Transaction,
@@ -21,21 +27,21 @@ export type ParseContext = {
   ledger: Ledger;
   /** The entry just written, so "nahi, 430" can repair it. */
   recentTransaction?: RecentTransaction | null;
+  /** Shop language — decides which language the clarifying question speaks. */
+  lang?: Lang;
 };
 
 const CORRECTION_WORDS =
-  /\b(nahi|nahin|galat|wrong|correct|corrected|change|changed|actually|matlab|rehne do|cancel|undo|sahi|uske bad|sorry|oops)\b/;
+  /\b(nahi|nahin|galat|wrong|correct|corrected|change|changed|actually|matlab|rehne do|cancel|undo|sahi|uske bad|sorry|oops|tappu|thappu|sari|raddu|badlaayisu)\b|ತಪ್ಪು|ಸರಿ|ರದ್ದು|ಬದಲಾಯಿಸು/u;
 const QUESTION_WORDS =
-  /\b(kitna|kitne|kitni|kya|kaise|kaisa|kaisi|batao|bata|bataiye|how much|how many|what is|show me|report|summary)\b/;
+  /\b(kitna|kitne|kitni|kya|kaise|kaisa|kaisi|batao|bata|bataiye|how much|how many|what is|show me|report|summary|eshtu|estu|eshtide|yaavudu|yavudu|hege)\b|ಎಷ್ಟು|ಯಾವುದು|ಹೇಗೆ/u;
 const PAYMENT_WORDS =
-  /\b(jama|jamaa|diye|diya|diye diye|paid|payment|received|receive|collect|collection|wapas|bheja|bheje|kiya|mil gaye|mile|settle|settled|bhugtan)\b/;
+  /\b(jama|jamaa|diye|diya|diye diye|paid|payment|received|receive|collect|collection|wapas|bheja|bheje|kiya|mil gaye|mile|settle|settled|bhugtan|paavati|sangraha)\b|ಜಮ|ಪಾವತಿ|ಸಂಗ್ರಹ/u;
 const CREDIT_WORDS =
-  /\b(udhaar|udhar|udaar|credit|likh do|likh dijiye|likh diye|likho|likhiye|de diya|de diye|de dena|dena|dene|liya|lena|lene|kharch|kharcha)\b/;
-const BALANCE_WORDS = /\b(baki|baaki|balance|pending|owed|kitna hai|kitne ka)\b/;
+  /\b(udhaar|udhar|udaar|credit|likh do|likh dijiye|likh diye|likho|likhiye|de diya|de diye|de dena|dena|dene|liya|lena|lene|kharch|kharcha|saala|saalu)\b|ಉಧಾರ|ಸಾಲ/u;
+const BALANCE_WORDS = /\b(baki|baaki|balance|pending|owed|kitna hai|kitne ka|sheesha)\b|ಬಾಕಿ|ಶೇಷ/u;
 
 const RECENCY_WINDOW_MS = 15 * 60 * 1000;
-
-export const RETRY_MESSAGE = "Awaaz saaf nahi aayi, please amount phir se boliye.";
 
 function words(text: string) {
   return toLatin(text.toLowerCase())
@@ -82,6 +88,18 @@ export function scoreCustomers(text: string, customers: Customer[]): CustomerSco
         if (part.length >= 3 && raw.includes(part.toLowerCase())) score += 4;
       }
 
+      // Names the shopkeeper typed in Kannada (or Devanagari) script directly:
+      // the Latin transliteration of the utterance can't match them, but the
+      // raw utterance contains the script verbatim.
+      for (const part of `${customer.name} ${customer.locality}`.split(/\s+/)) {
+        if (
+          part.length >= 3 &&
+          /[\u0900-\u097F\u0C80-\u0CFF]/.test(part) &&
+          raw.includes(part.toLowerCase())
+        )
+          score += 4;
+      }
+
       return { id: customer.id, score };
     })
     .filter((row) => row.score > 0)
@@ -101,30 +119,19 @@ export function pickCustomer(text: string, customers: Customer[]) {
   return { id: top.id, candidates: [] as string[] };
 }
 
-/** "Shivaji Nagar waale Ramesh ya Station Road waale Ramesh Kumar?" */
-export function clarificationQuestion(candidates: string[], customers: Customer[]) {
-  const picks = candidates
-    .map((id) => customers.find((customer) => customer.id === id))
-    .filter((customer): customer is Customer => Boolean(customer));
-  if (!picks.length) return "Aapka naam aur locality boliye?";
-
-  const firstNames = new Set(picks.map((customer) => customer.name.split(" ")[0]));
-  if (firstNames.size === 1) {
-    return `${picks
-      .map((customer) => `${customer.locality} wale ${customer.name.split(" ")[0]}`)
-      .join(" ya ")}?`;
-  }
-  return `Kaun ${picks.map((customer) => customer.name).join(" ya ")}?`;
-}
-
 function detectTopic(latin: string, hasCustomer: boolean): QueryTopic {
   if (hasCustomer && BALANCE_WORDS.test(latin)) return "customer_balance";
-  if (/\b(customer|customers|log|gahak)\b/.test(latin)) return "customer_count";
-  if (/\b(collection|collect|jama|mila|mil gaya|received|aaya)\b/.test(latin))
+  if (/\b(customer|customers|log|gahak|grahaka)\b|ಗ್ರಾಹಕ/u.test(latin)) return "customer_count";
+  if (/\b(collection|collect|jama|mila|mil gaya|received|aaya|sangraha)\b|ಸಂಗ್ರಹ/u.test(latin))
     return "today_collection";
-  if (/\b(total|kul|poora|poore|sab|overall|baki|baaki|balance|outstanding)\b/.test(latin))
+  if (
+    /\b(total|kul|poora|poore|sab|overall|baki|baaki|balance|outstanding|ottu)\b|ಒಟ್ಟು|ಬಾಕಿ/u.test(
+      latin,
+    )
+  )
     return "outstanding";
-  if (/\b(udhaar|udhar|udaar|credit|gaya|gayi)\b/.test(latin)) return "today_credit";
+  if (/\b(udhaar|udhar|udaar|credit|gaya|gayi|saala)\b|ಉಧಾರ|ಸಾಲ/u.test(latin))
+    return "today_credit";
   return "overview";
 }
 
@@ -149,59 +156,6 @@ function badgeFor(action: ParsedIntent["action"], amount: number, correctedFrom:
   }
 }
 
-/** Short, natural Hinglish line Saathi says back. */
-export function describeReply(intent: ParsedIntent, ctx: ParseContext): string {
-  // A held question always speaks as the question itself, whatever the action.
-  if (intent.status === "NEEDS_CLARIFICATION") {
-    return intent.question ?? clarificationQuestion(intent.candidates ?? [], ctx.ledger.customers);
-  }
-
-  const customer = intent.customerId
-    ? ctx.ledger.customers.find((item) => item.id === intent.customerId)
-    : undefined;
-  const balance = customer ? balanceForCustomer(ctx.ledger.transactions, customer.id) : 0;
-  const totals = totalsForDay(ctx.ledger.transactions);
-
-  switch (intent.action) {
-    case "ADD_UDHAAR":
-      return `${customer?.name ?? "Customer"} ke khate mein ${spokenRupees(intent.amount ?? 0)} udhaar likh diye. Kul baaki ${spokenRupees(balance)}.`;
-    case "RECEIVE_PAYMENT":
-      return `${customer?.name ?? "Customer"} se ${spokenRupees(intent.amount ?? 0)} jama ho gaye. Baki ab ${spokenRupees(balance)}.`;
-    case "CORRECT_ENTRY":
-      return `Theek hai, amount ${spokenRupees(intent.amount ?? 0)} kar di. ${customer?.name ?? "Khate"} ka kul baaki ${spokenRupees(balance)}.`;
-    case "NEEDS_CLARIFICATION":
-      return (
-        intent.question ?? clarificationQuestion(intent.candidates ?? [], ctx.ledger.customers)
-      );
-    case "QUERY_SUMMARY": {
-      if (intent.query === "customer_balance" && customer) {
-        return balance > 0
-          ? `${customer.name} ka baki ${formatRupees(balance)} hai — ${customer.locality} se lena hai.`
-          : `${customer.name} ka khata saaf hai, koi baki nahi.`;
-      }
-      if (intent.query === "today_credit")
-        return `Aaj ${formatRupees(totals.credit)} ka udhaar gaya hai.`;
-      if (intent.query === "today_collection")
-        return `Aaj ${formatRupees(totals.payment)} collection hua hai.`;
-      if (intent.query === "customer_count") {
-        const owing = ctx.ledger.customers.filter(
-          (item) => balanceForCustomer(ctx.ledger.transactions, item.id) > 0,
-        ).length;
-        return `Khate mein ${ctx.ledger.customers.length} customer hain, ${owing} par abhi baki hai.`;
-      }
-      return `Aaj ${formatRupees(totals.credit)} udhaar gaya, ${formatRupees(totals.payment)} jama hua. Kul baki ${formatRupees(outstandingTotal(ctx.ledger.transactions))} rupaye hai.`;
-    }
-    default:
-      return RETRY_MESSAGE;
-  }
-}
-
-/** "Meena Devi ke kitne rupaye?" — asked when a customer is known but no amount. */
-export function amountQuestion(customer: Customer | undefined, payment: boolean) {
-  const who = customer?.name ?? "Customer";
-  return payment ? `${who} ke kitne rupaye jama hue?` : `${who} ke kitne rupaye?`;
-}
-
 /** Fills in the badge (and the clarifying question) that every path needs. */
 export function finalizeIntent(
   partial: Omit<ParsedIntent, "badge" | "question"> & { question?: string | null },
@@ -224,7 +178,11 @@ export function finalizeIntent(
         : badgeFor(partial.action, amount ?? 0, correctedFrom),
   };
   if (intent.action === "NEEDS_CLARIFICATION" && !intent.question) {
-    intent.question = clarificationQuestion(intent.candidates ?? [], ctx.ledger.customers);
+    intent.question = clarificationQuestion(
+      intent.candidates ?? [],
+      ctx.ledger.customers,
+      ctx.lang,
+    );
   }
   return intent;
 }
@@ -368,7 +326,7 @@ export function parseLocally(text: string, ctx: ParseContext): ParsedIntent {
         action: payment ? "RECEIVE_PAYMENT" : "ADD_UDHAAR",
         status: "NEEDS_CLARIFICATION",
         customerId,
-        question: amountQuestion(customer, payment),
+        question: amountQuestion(customer, payment, ctx.lang),
       },
       ctx,
     );

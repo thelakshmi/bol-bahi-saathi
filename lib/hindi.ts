@@ -5,7 +5,12 @@
  * in Devanagari: "रमेश के तीन सौ चालीस". Everything the parser matches on is Latin,
  * so we transliterate first — exact lexicon hits first (numbers, money words,
  * loanwords), then a phonetic Devanagari → Latin transliterator for names.
+ *
+ * The same pipeline carries Kannada script (`lib/kannada.ts`), so one call to
+ * `toLatin` normalises Devanagari, Kannada and Kanglish (Latin) input alike.
  */
+
+import { KANNADA_LEXICON, hasKannada, transliterateKannadaWord } from "@/lib/kannada";
 
 const DEVANAGARI_DIGITS: Record<string, string> = {
   "०": "0",
@@ -232,21 +237,41 @@ export function hasDevanagari(text: string) {
   return /[\u0900-\u097F]/.test(text);
 }
 
-/** Devanagari (and Devanagari digits) → Latin tokens the parser can match. */
+/** Devanagari or Kannada present — the input needs transliterating. */
+function hasIndic(text: string) {
+  return hasDevanagari(text) || hasKannada(text);
+}
+
+/**
+ * Devanagari / Kannada (and their digits) → Latin tokens the parser can match.
+ * Per token: strip punctuation around the script run, try the whole-word
+ * lexicon, then fall back to the phonetic transliterator for that script.
+ */
 export function toLatin(text: string): string {
-  if (!hasDevanagari(text)) return text;
+  if (!hasIndic(text)) return text;
 
   return text
     .split(/(\s+)/)
     .map((token) => {
-      if (/^\s+$/.test(token) || !hasDevanagari(token)) return token;
-      const cleaned = token.replace(/^[^\u0900-\u097F\d]+|[^\u0900-\u097F\d,।!?]+$/g, "");
+      if (/^\s+$/.test(token) || !hasIndic(token)) return token;
+      const deva = hasDevanagari(token);
+      const range = deva ? "\u0900-\u097F" : "\u0C80-\u0CFF";
+      const cleaned = token.replace(new RegExp(`^[^${range}\\d]+|[^${range}\\d,।!?]+$`, "gu"), "");
       if (!cleaned) return token;
-      const lexicon = DEVANAGARI_LEXICON[cleaned];
-      if (lexicon) return token.replace(cleaned, lexicon);
+      let latin: string;
+      if (deva) {
+        latin =
+          DEVANAGARI_LEXICON[cleaned] ??
+          DEVANAGARI_LEXICON[transliterateWord(cleaned)] ??
+          transliterateWord(cleaned);
+      } else {
+        latin =
+          KANNADA_LEXICON[cleaned] ??
+          KANNADA_LEXICON[transliterateKannadaWord(cleaned)] ??
+          transliterateKannadaWord(cleaned);
+      }
       // Keep whatever surrounded the word — "₹४३०" must become "₹430", not "430".
-      const phonetic = DEVANAGARI_LEXICON[transliterateWord(cleaned)] ?? transliterateWord(cleaned);
-      return token.replace(cleaned, phonetic);
+      return token.replace(cleaned, latin);
     })
     .join("");
 }
@@ -296,6 +321,31 @@ const NUMBER_WORDS: Record<string, number> = {
   lakh: 100_000,
   lac: 100_000,
   crore: 10_000_000,
+  // Kanglish — Kannada number words typed in Latin script. Kannada-script
+  // forms are lexicon-mapped to the Hinglish spellings above before this map
+  // is consulted, so the two spellings never compete.
+  ondu: 1,
+  eradu: 2,
+  mooru: 3,
+  naalku: 4,
+  aidu: 5,
+  aaru: 6,
+  elu: 7,
+  entu: 8,
+  ombattu: 9,
+  hattu: 10,
+  ippathu: 20,
+  muvvattu: 30,
+  nalkapattu: 40,
+  ainuvattu: 50,
+  aipathu: 60,
+  yebattu: 70,
+  enbattu: 80,
+  tombattu: 90,
+  nuru: 100,
+  savira: 1000,
+  laksha: 100_000,
+  koti: 10_000_000,
 };
 
 function groupToNumber(values: number[]) {
@@ -322,6 +372,7 @@ const CURRENCY_WORDS = new Set([
   "rupay",
   "rupaiya",
   "rupya",
+  "rupayi",
   "rs",
   "paise",
   "paisa",

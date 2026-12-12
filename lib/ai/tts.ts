@@ -3,7 +3,12 @@
  *
  * Sarvam `bulbul:v3` when a key is configured; otherwise the client speaks the
  * reply with `window.speechSynthesis` so there is always audio.
+ *
+ * `language` picks the Bulbul voice's language (`hi-IN` / `kn-IN` / `en-IN`);
+ * without one the static env override — then Hinglish — applies.
  */
+
+import { SARVAM_LANG, type Lang } from "@/lib/i18n";
 
 const SARVAM_TTS_URL = process.env.SARVAM_TTS_URL ?? "https://api.sarvam.ai/text-to-speech";
 
@@ -18,7 +23,11 @@ export type TtsResult = { provider: "sarvam"; mime: string; base64: string } | n
 let ttsUnavailableUntil = 0;
 const TTS_COOLDOWN_MS = 60_000;
 
-export async function synthesize(text: string, signal?: AbortSignal): Promise<TtsResult> {
+export async function synthesize(
+  text: string,
+  signal?: AbortSignal,
+  language?: Lang,
+): Promise<TtsResult> {
   const key = process.env.SARVAM_API_KEY;
   if (!key || !text.trim()) return null;
   if (Date.now() < ttsUnavailableUntil) return null;
@@ -31,9 +40,11 @@ export async function synthesize(text: string, signal?: AbortSignal): Promise<Tt
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        // Replies are Hinglish; hi-IN keeps the accent natural on Indian numbers.
         text: text.slice(0, 2400),
-        language_code: process.env.SARVAM_TTS_LANGUAGE ?? "hi-IN",
+        language_code:
+          (language ? SARVAM_LANG[language] : undefined) ??
+          process.env.SARVAM_TTS_LANGUAGE ??
+          "hi-IN",
         model: process.env.SARVAM_TTS_MODEL ?? "bulbul:v3",
         speaker: process.env.SARVAM_TTS_SPEAKER ?? "shubh",
         pace: 1.05,

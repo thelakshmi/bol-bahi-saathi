@@ -10,8 +10,10 @@ import KhataCard from "@/components/KhataCard";
 import StoreHeader from "@/components/StoreHeader";
 import SummaryCard from "@/components/SummaryCard";
 import TranscriptCard from "@/components/TranscriptCard";
+import { useLang } from "@/components/LanguageProvider";
 import { useVoicePipeline, type PendingClarification } from "@/hooks/useVoicePipeline";
 import { dateTimeLabel, formatRupees } from "@/lib/format";
+import { SAMPLE_PHRASES, type StringKey } from "@/lib/i18n";
 import { balanceForCustomer, summaryFor, todayTransactions } from "@/lib/ledger";
 import { createSeedLedger } from "@/lib/seed";
 import type {
@@ -24,14 +26,6 @@ import type {
 } from "@/lib/types";
 
 const LEDGER_KEY = "dukaan-saathi-ledger-v1";
-
-/** Short demo phrases — one per parser branch, one scrollable row. */
-const SAMPLES = [
-  "Ramesh ko 340 udhaar",
-  "Kavita ne 200 jama",
-  "Aaj kitna udhaar?",
-  "Meena ka baki?",
-];
 
 type PendingWrite = { transaction: Transaction; balance: number | null };
 
@@ -48,6 +42,7 @@ function readLocalLedger(): Ledger | null {
 }
 
 export default function DukaanApp() {
+  const { lang, t } = useLang();
   const [ledger, setLedger] = useState<Ledger | null>(null);
   const [storage, setStorage] = useState<StorageProvider>("local");
   const [caps, setCaps] = useState<Capabilities | null>(null);
@@ -55,6 +50,8 @@ export default function DukaanApp() {
   const [turn, setTurn] = useState<(VoiceResponse & { latency: number }) | null>(null);
   const [pendingWrite, setPendingWrite] = useState<PendingWrite | null>(null);
   const [undoLeft, setUndoLeft] = useState(0);
+  /** Boot notices are keyed so they re-translate when the language changes. */
+  const [noticeKey, setNoticeKey] = useState<StringKey | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [voiceLock, setVoiceLock] = useState(true);
   const [soundOn, setSoundOn] = useState(true);
@@ -108,16 +105,12 @@ export default function DukaanApp() {
             /fetch|network|dns|resolve|timeout|timed out|enotfound|etimedout|eai_again|unavailable/i.test(
               reason,
             );
-          setNotice(
-            offline
-              ? "Supabase tak nahi pahunch pa raha — internet ya SUPABASE_URL check karein. Tab tak khata browser mein chal raha hai."
-              : "Supabase keys mil gayin, par database taiyar nahi — supabase/schema.sql ko Supabase SQL editor mein paste karke chalayein.",
-          );
+          setNoticeKey(offline ? "app.noticeOffline" : "app.noticeSchema");
         }
       } catch {
         if (!cancelled) {
           setLedger(createSeedLedger());
-          setNotice("Server se ledger nahi mila — demo seed ke saath chal raha hai.");
+          setNoticeKey("app.noticeSeed");
         }
       } finally {
         if (!cancelled) setReady(true);
@@ -188,6 +181,7 @@ export default function DukaanApp() {
     pendingRef,
     soundOn,
     voiceLocked: !voiceLock,
+    lang,
     onResult: handleResult,
     onStatus: setStatus,
     onNotice: setNotice,
@@ -229,12 +223,12 @@ export default function DukaanApp() {
       setPendingWrite(null);
       setTurn(null);
       pendingRef.current = null;
-      setNotice("Entry wapas le li gayi.");
-      pipeline.speak("Theek hai, entry wapas le li gayi.");
+      setNotice(t("app.undoOk"));
+      pipeline.speak(t("app.undoSpoken"));
     } catch {
-      setNotice("Undo nahi ho paya — dobara try karein.");
+      setNotice(t("app.undoFail"));
     }
-  }, [pendingWrite, pipeline, refresh, storage]);
+  }, [pendingWrite, pipeline, refresh, storage, t]);
 
   /* ---------------------------------------------------------------------- */
   /* Manual writes: add customer + typed entry (same ledger, no voice)       */
@@ -257,11 +251,11 @@ export default function DukaanApp() {
         error?: string;
       };
       if (!data.ok || !data.ledger || !data.customer)
-        throw new Error(data.error ?? "Save nahi ho paya.");
+        throw new Error(data.error ?? t("add.errSave"));
       setLedger(data.ledger);
-      setNotice(`${data.customer.name} ka khata khul gaya.`);
+      setNotice(t("app.customerOpened", { name: data.customer.name }));
     },
-    [storage],
+    [storage, t],
   );
 
   const addEntry = useCallback(
@@ -287,12 +281,12 @@ export default function DukaanApp() {
         error?: string;
       };
       if (!data.ok || !data.ledger || !data.transaction)
-        throw new Error(data.error ?? "Entry save nahi hui.");
+        throw new Error(data.error ?? t("add.errEntry"));
       setLedger(data.ledger);
       setNotice(null);
       setPendingWrite({ transaction: data.transaction, balance: data.balance ?? null });
     },
-    [storage],
+    [storage, t],
   );
 
   const sendDraft = useCallback(() => {
@@ -336,14 +330,14 @@ export default function DukaanApp() {
   }, [status]);
 
   const caption = useMemo(() => {
-    if (status === "processing") return "Soch raha hoon…";
+    if (status === "processing") return t("app.processing");
     if (status === "recording") {
-      return elapsed > 0 ? `Sun raha hoon… ${elapsed}s` : "Sun raha hoon…";
+      return elapsed > 0 ? t("app.listeningN", { n: elapsed }) : t("app.listening");
     }
-    if (!voiceLock) return "Voice lock band";
-    if (!pipeline.speechSupported && !caps?.stt.length) return "Mic nahi mila — likh kar bhejein";
-    return "Tap to Speak / बोलिए";
-  }, [caps?.stt.length, elapsed, pipeline.speechSupported, status, voiceLock]);
+    if (!voiceLock) return t("app.locked");
+    if (!pipeline.speechSupported && !caps?.stt.length) return t("app.noMic");
+    return t("app.tapSpeak");
+  }, [caps?.stt.length, elapsed, pipeline.speechSupported, status, t, voiceLock]);
 
   const paddingBottom = 224 + (turn ? 150 : 0) + (pendingWrite ? 104 : 0);
 
@@ -356,7 +350,7 @@ export default function DukaanApp() {
           <div className="grid h-14 w-14 place-items-center rounded-3xl bg-brand text-[#F6F3EC]">
             <AudioLines size={26} />
           </div>
-          <p className="text-[15px] font-bold text-ink">Khata khul raha hai…</p>
+          <p className="text-[15px] font-bold text-ink">{t("app.loading")}</p>
           <div className="h-1.5 w-40 overflow-hidden rounded-full bg-line">
             <div className="h-full w-1/3 animate-pulse rounded-full bg-accent" />
           </div>
@@ -393,21 +387,24 @@ export default function DukaanApp() {
                 onClick={pipeline.clearError}
                 className="text-[11px] font-bold uppercase tracking-wide"
               >
-                Dismiss
+                {t("common.dismiss")}
               </button>
             </div>
           )}
 
-          {notice && (
+          {(notice || noticeKey) && (
             <div className="flex items-start gap-2 rounded-2xl border border-accent/30 bg-accent-soft px-3.5 py-2.5 text-[12.5px] leading-snug text-[#92400E]">
               <TriangleAlert size={15} className="mt-0.5 shrink-0" />
-              <span className="flex-1">{notice}</span>
+              <span className="flex-1">{noticeKey ? t(noticeKey) : notice}</span>
               <button
                 type="button"
-                onClick={() => setNotice(null)}
+                onClick={() => {
+                  setNotice(null);
+                  setNoticeKey(null);
+                }}
                 className="text-[11px] font-bold uppercase tracking-wide"
               >
-                Dismiss
+                {t("common.dismiss")}
               </button>
             </div>
           )}
@@ -415,13 +412,13 @@ export default function DukaanApp() {
           {status === "processing" && (
             <div className="flex items-center gap-2 rounded-2xl bg-brand-soft px-3.5 py-2.5 text-[12.5px] font-semibold text-brand">
               <Loader2 size={14} className="animate-spin" />
-              Soch raha hoon…
+              {t("app.processing")}
             </div>
           )}
 
           {/* Four short phrases, one scrollable row — every parser branch. */}
           <div className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {SAMPLES.map((sample) => (
+            {SAMPLE_PHRASES[lang].map((sample) => (
               <button
                 key={sample}
                 type="button"
@@ -438,10 +435,15 @@ export default function DukaanApp() {
           <section>
             <header className="mb-2 flex items-center justify-between gap-2">
               <div className="min-w-0">
-                <h2 className="text-[17px] font-extrabold leading-tight text-ink">Khata</h2>
+                <h2 className="text-[17px] font-extrabold leading-tight text-ink">
+                  {t("app.khata")}
+                </h2>
                 <p className="text-[12px] leading-tight text-muted">
-                  {formatRupees(summary.outstanding)} baaki · {summary.withBalance} of{" "}
-                  {summary.customerCount} log
+                  {t("app.khataSub", {
+                    amount: formatRupees(summary.outstanding),
+                    with: summary.withBalance,
+                    total: summary.customerCount,
+                  })}
                 </p>
               </div>
               <button
@@ -450,7 +452,7 @@ export default function DukaanApp() {
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-brand px-3.5 py-2 text-[12.5px] font-bold text-[#F6F3EC] shadow-[0_8px_18px_-12px_rgb(18_48_36_/_0.9)] transition active:scale-95"
               >
                 <Plus size={14} strokeWidth={2.6} />
-                Add
+                {t("app.add")}
               </button>
             </header>
 
@@ -468,7 +470,7 @@ export default function DukaanApp() {
 
           {/* Today's activity */}
           <section className="rounded-[18px] border border-line bg-surface p-3.5">
-            <h2 className="mb-2.5 text-[13.5px] font-bold text-ink">Aaj</h2>
+            <h2 className="mb-2.5 text-[13.5px] font-bold text-ink">{t("app.today")}</h2>
 
             <ul className="space-y-2.5">
               {today.slice(0, 8).map((transaction) => {
@@ -487,10 +489,10 @@ export default function DukaanApp() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[13.5px] font-semibold text-ink">
-                        {customer?.name ?? "Customer"}
+                        {customer?.name ?? t("common.customer")}
                       </span>
                       <span className="block truncate text-[11.5px] text-muted">
-                        {transaction.note} · {dateTimeLabel(transaction.createdAt)}
+                        {transaction.note} · {dateTimeLabel(transaction.createdAt, lang)}
                       </span>
                     </span>
                     <span
@@ -506,7 +508,7 @@ export default function DukaanApp() {
               })}
               {!today.length && (
                 <li className="flex items-center gap-2 text-[13px] text-muted">
-                  <IndianRupee size={14} /> Aaj abhi koi entry nahi.
+                  <IndianRupee size={14} /> {t("app.todayEmpty")}
                 </li>
               )}
             </ul>
@@ -515,16 +517,14 @@ export default function DukaanApp() {
           {/* One quiet status line — the details live in the transcript card. */}
           <footer className="flex items-center gap-2 pb-4">
             <span className="text-[11.5px] text-muted">
-              {storage === "supabase"
-                ? "Live ledger · Supabase"
-                : "Demo khata · is browser mein save"}
+              {storage === "supabase" ? t("app.footerLive") : t("app.footerLocal")}
             </span>
             <button
               type="button"
               onClick={() => void refresh()}
               className="ml-auto inline-flex items-center gap-1 text-[11.5px] font-semibold text-brand"
             >
-              <RefreshCw size={12} /> Refresh
+              <RefreshCw size={12} /> {t("common.refresh")}
             </button>
           </footer>
         </main>
@@ -538,7 +538,7 @@ export default function DukaanApp() {
               transaction={pendingWrite.transaction}
               customerName={
                 ledger.customers.find((item) => item.id === pendingWrite.transaction.customerId)
-                  ?.name ?? "Customer"
+                  ?.name ?? t("common.customer")
               }
               balance={pendingWrite.balance}
               secondsLeft={undoLeft}

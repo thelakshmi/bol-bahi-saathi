@@ -143,11 +143,12 @@ export function normalizePhone(raw: string) {
   return digits;
 }
 
-function hasDevanagari(text: string) {
-  return /[ऀ-ॿ]/.test(text);
+function hasIndicScript(text: string) {
+  // Devanagari or Kannada — whichever script the shopkeeper typed in.
+  return /[ऀ-ॿಀ-೿]/.test(text);
 }
 
-/** A customer the shopkeeper just typed in — no Devanagari required. */
+/** A customer the shopkeeper just typed in — any script is welcome. */
 export function makeCustomer(input: {
   name: string;
   locality?: string;
@@ -159,10 +160,10 @@ export function makeCustomer(input: {
   return {
     id: input.id ?? `c-${slugify(name)}-${Math.random().toString(36).slice(2, 6)}`,
     name,
-    nameHi: hasDevanagari(name) ? name : "",
+    nameHi: hasIndicScript(name) ? name : "",
     initials: initialsFor(name),
     locality,
-    localityHi: hasDevanagari(locality) ? locality : "",
+    localityHi: hasIndicScript(locality) ? locality : "",
     phone: normalizePhone(input.phone ?? ""),
   };
 }

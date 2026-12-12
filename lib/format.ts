@@ -1,14 +1,24 @@
 /** Formatting helpers shared by the UI and the spoken replies. */
 
+import { DEFAULT_LANG, LOCALE, t, type Lang } from "@/lib/i18n";
+
 export const IST = "Asia/Kolkata";
 
 export function formatRupees(amount: number) {
   return `₹${Math.abs(Math.round(amount)).toLocaleString("en-IN")}`;
 }
 
-/** Spoken form used inside Saathi's replies: "1,490 rupaye". */
-export function spokenRupees(amount: number) {
-  return `${Math.abs(Math.round(amount)).toLocaleString("en-IN")} rupaye`;
+/** Spoken form used inside Saathi's replies: "1,490 rupaye" / "1,490 ರೂಪಾಯಿ". */
+export function spokenRupees(amount: number, lang: Lang = DEFAULT_LANG) {
+  const value = Math.abs(Math.round(amount)).toLocaleString("en-IN");
+  switch (lang) {
+    case "en":
+      return `${value} rupees`;
+    case "kn":
+      return `${value} ರೂಪಾಯಿ`;
+    default:
+      return `${value} rupaye`;
+  }
 }
 
 /** `YYYY-MM-DD` for an instant, in the shop's timezone. */
@@ -36,28 +46,28 @@ export function timeLabel(iso: string) {
   }).format(new Date(iso));
 }
 
-/** "28 Nov, 10:56" for an older entry. */
-export function dateTimeLabel(iso: string) {
+/** "28 Nov, 10:56" for an older entry, localized for Today/Yesterday. */
+export function dateTimeLabel(iso: string, lang: Lang = DEFAULT_LANG) {
   const date = new Date(iso);
-  if (isToday(iso)) return `Today, ${timeLabel(iso)}`;
+  if (isToday(iso)) return t(lang, "dt.today", { time: timeLabel(iso) });
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
-  if (dayKey(iso) === dayKey(yesterday)) return `Yesterday, ${timeLabel(iso)}`;
-  return `${new Intl.DateTimeFormat("en-IN", {
+  if (dayKey(iso) === dayKey(yesterday)) return t(lang, "dt.yesterday", { time: timeLabel(iso) });
+  return `${new Intl.DateTimeFormat(LOCALE[lang], {
     timeZone: IST,
     day: "numeric",
     month: "short",
   }).format(date)}, ${timeLabel(iso)}`;
 }
 
-/** Rough "2h ago" label for the khata list. */
-export function relativeLabel(iso: string) {
+/** Rough "5m ago" label for the khata list. */
+export function relativeLabel(iso: string, lang: Lang = DEFAULT_LANG) {
   const diff = Date.now() - new Date(iso).getTime();
-  if (diff < 60_000) return "abhi";
+  if (diff < 60_000) return t(lang, "rel.now");
   const minutes = Math.floor(diff / 60_000);
-  if (minutes < 60) return `${minutes}m ago`;
+  if (minutes < 60) return t(lang, "rel.m", { n: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours}h ago`;
+  if (hours < 24) return t(lang, "rel.h", { n: hours });
   const days = Math.floor(hours / 24);
-  return `${days}d ago`;
+  return t(lang, "rel.d", { n: days });
 }

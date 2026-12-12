@@ -2,6 +2,7 @@
 
 import { CheckCircle2, Undo2 } from "lucide-react";
 
+import { useLang } from "@/components/LanguageProvider";
 import { formatRupees } from "@/lib/format";
 import type { Transaction } from "@/lib/types";
 
@@ -21,6 +22,7 @@ export default function ConfirmSheet({
   secondsLeft,
   onUndo,
 }: Props) {
+  const { t } = useLang();
   const isCredit = transaction.type === "credit";
 
   return (
@@ -32,12 +34,15 @@ export default function ConfirmSheet({
 
         <div className="min-w-0 flex-1">
           <p className="text-[13.5px] font-bold leading-tight text-ink">
-            {isCredit ? "Udhaar likha gaya" : "Payment jama hua"} ·{" "}
+            {isCredit ? t("confirm.credit") : t("confirm.payment")} ·{" "}
             <span className="balance-amount text-accent">{formatRupees(transaction.amount)}</span>
           </p>
           <p className="truncate text-[11.5px] leading-tight text-muted">
             {customerName}
-            {balance !== null ? ` · kul baaki ${formatRupees(balance)}` : ""} · {transaction.note}
+            {balance !== null
+              ? ` · ${t("confirm.balance", { amount: formatRupees(balance) })}`
+              : ""}{" "}
+            · {transaction.note}
           </p>
         </div>
 
@@ -48,7 +53,7 @@ export default function ConfirmSheet({
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-2 text-[12px] font-bold text-danger transition disabled:opacity-40"
         >
           <Undo2 size={13} strokeWidth={2.4} />
-          Undo {secondsLeft > 0 ? `${secondsLeft}s` : ""}
+          {t("common.undo")} {secondsLeft > 0 ? `${secondsLeft}s` : ""}
         </button>
       </div>
 
