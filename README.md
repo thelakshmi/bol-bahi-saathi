@@ -100,8 +100,9 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000, then tap the mic and speak, tap a sample chip, or type into the box at
-the bottom. Nothing else is required.
+Open http://localhost:3000. The first screen is the login — tap **Continue with the demo shop**
+(no account needed), then tap the mic and speak, tap a sample chip, or type into the box at the
+bottom. Nothing else is required.
 
 ```sh
 npm test          # vitest — parser, Hindi numbers/transliteration, ledger math
@@ -155,9 +156,10 @@ docker compose up --build
 ```
 
 Open http://localhost:3000. No `.env` file and no API keys are needed — the container is
-deliberately keyless, so the app boots straight into the main screen in demo mode: local rules
-parser, browser speech synthesis, and a localStorage ledger. Every provider key is optional (see
-`.env.example`); add one later and the matching feature upgrades in place.
+deliberately keyless, so it boots into the login screen with a one-tap **demo shop** button
+(browser-local accounts), and behind it runs the demo stack: local rules parser, browser speech
+synthesis, and a localStorage ledger. Every provider key is optional (see `.env.example`); add
+Supabase keys later and the same screen becomes a real email + password login.
 
 `.dockerignore` keeps `.env.local` and `node_modules` out of the image, so nothing local leaks in.
 
@@ -203,7 +205,9 @@ scripts/                       # brand.mjs (artwork source), generate-icons,
 - Six believable kirana customers are seeded (including **two Rameshs** in different localities so
   disambiguation is visible immediately) plus seven days of transactions.
 - Without Supabase, state lives in `localStorage` under `dukaan-saathi-ledger-v1` — **demo-scoped, not
-  production financial storage**. Refresh persists; a private window keeps it in memory.
+  production financial storage**. Refresh persists; a private window keeps it in memory. Accounts
+  are browser-local too (`dukaan-saathi-accounts-v1`, SHA-256-hashed) — with Supabase keys the
+  login switches to server-mediated Supabase Auth.
 - Speech recognition/synthesis is browser- and provider-dependent; there is no noise cancellation,
   no latency guarantee and no speaker verification in this prototype.
 - Nothing is written to the khata without a parsed amount and an identified customer: uncertainty

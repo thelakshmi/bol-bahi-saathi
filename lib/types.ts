@@ -81,6 +81,8 @@ export type SttProvider = "sarvam" | "groq" | "client" | "none";
 export type IntentProvider = "groq" | "local";
 export type TtsProvider = "sarvam" | "browser" | "none";
 export type StorageProvider = "supabase" | "local";
+/** Where accounts live: Supabase Auth, or browser-local demo accounts. */
+export type AuthMode = StorageProvider;
 
 export type VoiceTimings = {
   stt: number;
@@ -114,6 +116,8 @@ export type VoiceResponse = {
 
 export type Capabilities = {
   storage: StorageProvider;
+  /** supabase → server-mediated email login; local → browser accounts. */
+  auth: AuthMode;
   stt: SttProvider[];
   intent: IntentProvider;
   tts: TtsProvider;

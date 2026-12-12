@@ -12,6 +12,7 @@ export function capabilities(): Capabilities {
 
   return {
     storage: hasSupabase ? "supabase" : "local",
+    auth: hasSupabase ? "supabase" : "local",
     stt,
     intent: hasGroq ? "groq" : "local",
     tts: hasSarvam ? "sarvam" : "browser",

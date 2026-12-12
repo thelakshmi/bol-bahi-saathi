@@ -1,9 +1,10 @@
 "use client";
 
-import { Globe, Lock, LockOpen, Store } from "lucide-react";
+import { Globe, Lock, LockOpen, LogOut, Store } from "lucide-react";
 
 import { useEffect, useState } from "react";
 
+import { useAuth } from "@/components/AuthProvider";
 import { useLang } from "@/components/LanguageProvider";
 import { LANGS, LANG_LABELS, LOCALE, type Lang } from "@/lib/i18n";
 
@@ -15,6 +16,7 @@ type Props = {
 /** Store identity + the status pills + the language switcher. */
 export default function StoreHeader({ voiceLock, onToggleVoiceLock }: Props) {
   const { lang, setLang, t } = useLang();
+  const { signOut } = useAuth();
   const [today, setToday] = useState("");
 
   useEffect(() => {
@@ -81,6 +83,16 @@ export default function StoreHeader({ voiceLock, onToggleVoiceLock }: Props) {
             ))}
           </select>
         </label>
+
+        <button
+          type="button"
+          onClick={() => void signOut()}
+          aria-label={t("auth.signOutAria")}
+          title={t("auth.signOutAria")}
+          className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-line bg-surface text-ink-soft transition active:scale-95"
+        >
+          <LogOut size={14} strokeWidth={2.3} />
+        </button>
       </div>
     </header>
   );
