@@ -134,8 +134,11 @@ cp .env.example .env.local
 | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` | Shared persistence across devices | Supabase → Settings → API |
 
 Every variable is optional and independently degrades: no Sarvam → Groq STT → browser recognition;
-no Groq → local parser; no Supabase → local ledger. `/api/capabilities` reports what is active and
-the transcript card shows it per turn (`Brain · local rules` vs `Brain · qwen3.8-27b`).
+no Groq → local parser; no Supabase → local ledger. `/api/capabilities` reports what is active —
+including a reachability probe for Supabase Auth, so keys that are set but unreachable (offline
+laptop, blocked DNS) still boot into browser-local login instead of a dead end — and the transcript
+card shows the stack per turn (`Brain · local rules` vs `Brain · qwen3.8-27b`). The login screen
+itself always speaks English; the shop picks its regional language on the way in.
 
 ### Supabase setup
 
@@ -215,8 +218,8 @@ scripts/                       # brand.mjs (artwork source), generate-icons,
   disambiguation is visible immediately) plus seven days of transactions.
 - Without Supabase, state lives in `localStorage` under `dukaan-saathi-ledger-v1` — **demo-scoped, not
   production financial storage**. Refresh persists; a private window keeps it in memory. Accounts
-  are browser-local too (`dukaan-saathi-accounts-v1`, SHA-256-hashed) — with Supabase keys the
-  login switches to server-mediated Supabase Auth. The shelf and bill book mirror the same way under
+  are browser-local too (`dukaan-saathi-accounts-v1`, SHA-256-hashed) — with Supabase keys and a
+  reachable auth API the login switches to server-mediated Supabase Auth. The shelf and bill book mirror the same way under
   `dukaan-saathi-billing-v1`, seeded with ten kirana items across the GST slabs.
 - Speech recognition/synthesis is browser- and provider-dependent; there is no noise cancellation,
   no latency guarantee and no speaker verification in this prototype.

@@ -61,7 +61,7 @@ export async function POST(request: Request) {
         const key = mapAuthError(error.message);
         return NextResponse.json(
           { ok: false, error: key },
-          { status: key === "auth.errTaken" ? 409 : 400 },
+          { status: key === "auth.errTaken" ? 409 : key === "auth.errNetwork" ? 502 : 400 },
         );
       }
     } else {
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
         const key = mapAuthError(error.message);
         return NextResponse.json(
           { ok: false, error: key },
-          { status: key === "auth.errTaken" ? 409 : 400 },
+          { status: key === "auth.errTaken" ? 409 : key === "auth.errNetwork" ? 502 : 400 },
         );
       }
       if (!data.session) {
@@ -97,7 +97,11 @@ export async function POST(request: Request) {
     // Admin-created account: sign in through the normal password flow.
     const { data, error } = await db.auth.signInWithPassword({ email, password });
     if (error) {
-      return NextResponse.json({ ok: false, error: mapAuthError(error.message) }, { status: 401 });
+      const key = mapAuthError(error.message);
+      return NextResponse.json(
+        { ok: false, error: key },
+        { status: key === "auth.errNetwork" ? 502 : 401 },
+      );
     }
     await storeTokens(data.session.access_token, data.session.refresh_token);
     return NextResponse.json({

@@ -5,7 +5,17 @@ import { useState } from "react";
 
 import { useAuth } from "@/components/AuthProvider";
 import { useLang } from "@/components/LanguageProvider";
-import { LANGS, LANG_LABELS, type Lang, type StringKey } from "@/lib/i18n";
+import { LANGS, LANG_LABELS, t as translate, type Lang, type StringKey } from "@/lib/i18n";
+
+/**
+ * The gate always speaks English — the shop picks its own language on the way
+ * in (the dropdown on sign-up, the switcher in the header once inside), never
+ * the other way round. Error and notice keys resolve through the same binder,
+ * so even failures stay in English here.
+ */
+function t(key: StringKey, vars?: Record<string, string | number>): string {
+  return translate("en", key, vars);
+}
 
 const FIELD =
   "w-full rounded-xl border border-line bg-surface px-3.5 py-2.5 text-[15px] text-ink placeholder:text-muted/70 focus:outline-none focus:ring-2 focus:ring-brand/25";
@@ -19,7 +29,7 @@ const SUBMIT =
  * the keyless `docker compose up` run still reaches the ledger.
  */
 export default function LoginScreen() {
-  const { t, lang, setLang } = useLang();
+  const { lang, setLang } = useLang();
   const { mode, signIn, signUp, startDemo } = useAuth();
 
   const [tab, setTab] = useState<"signin" | "signup">("signin");

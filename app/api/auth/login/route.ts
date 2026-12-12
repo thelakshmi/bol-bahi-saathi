@@ -41,7 +41,11 @@ export async function POST(request: Request) {
       password,
     });
     if (error) {
-      return NextResponse.json({ ok: false, error: mapAuthError(error.message) }, { status: 401 });
+      const key = mapAuthError(error.message);
+      return NextResponse.json(
+        { ok: false, error: key },
+        { status: key === "auth.errNetwork" ? 502 : 401 },
+      );
     }
     if (!data.session) {
       return NextResponse.json({ ok: false, error: "auth.errGeneric" }, { status: 500 });

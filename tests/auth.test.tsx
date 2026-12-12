@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { AuthProvider } from "@/components/AuthProvider";
@@ -22,6 +22,10 @@ beforeEach(() => {
   window.localStorage.clear();
   // English makes the assertions readable; the provider hydrates it on mount.
   window.localStorage.setItem("dukaan-saathi-lang-v1", "en");
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
 });
 
 describe("sha256Hex", () => {
@@ -194,6 +198,28 @@ describe("AuthGate", () => {
     const demoButton = await screen.findByText("Continue with the demo shop");
     fireEvent.click(demoButton);
     expect(await screen.findByTestId("app")).toBeInTheDocument();
+  });
+
+  it("keeps the gate English even when the shop's language is Hindi", async () => {
+    window.localStorage.setItem("dukaan-saathi-lang-v1", "hi");
+    renderGate();
+    expect(await screen.findByText("Open my khata")).toBeInTheDocument();
+    expect(screen.getByText("Dukaan Saathi")).toBeInTheDocument();
+    expect(screen.queryByText("मेरा खाता खोलें")).not.toBeInTheDocument();
+    // The regional choice is still one tap away — and starts from the
+    // shop's own language.
+    fireEvent.click(screen.getByText("New shop? Create an account"));
+    expect(screen.getByText("App language")).toBeInTheDocument();
+    expect(screen.getByLabelText("App language")).toHaveValue("hi");
+  });
+
+  it("shows the splash in English while the session hydrates", () => {
+    window.localStorage.setItem("dukaan-saathi-lang-v1", "hi");
+    // A capabilities answer that never arrives keeps the gate on the splash.
+    vi.stubGlobal("fetch", vi.fn().mockReturnValue(new Promise(() => {})));
+    renderGate();
+    expect(screen.getByText("Checking your account…")).toBeInTheDocument();
+    expect(screen.queryByText("आपका खाता देख रहे हैं…")).not.toBeInTheDocument();
   });
 });
 
